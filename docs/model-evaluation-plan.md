@@ -131,6 +131,14 @@ parsing, metric calculation, and report generation. Standard CI commands do not 
 potential effect on article archiving. Candidates with ambiguous results remain in a parallel run
 without affecting publication.
 
+The labeled development/holdout comparison is complete. A ten-article, read-only replay of recent
+production D1 summaries is also recorded in the results document. It compares Clef outputs with
+saved Llama decisions but is not a live parallel pipeline and does not use independent gold labels.
+Keep issue #115 open for human review and a production shadow decision; no model switch or
+production write has been made. Repeat with
+`deno task eval:models faithfulness-shadow --size 10 --days 30 --out-dir .clipfeed-eval/faithfulness-shadow-live`;
+rebuild the HTML from saved responses with `deno task eval:models faithfulness-shadow-report`.
+
 ## Story 4. Evaluate Clef for article topics and relevance
 
 - Collect at least three snapshots of candidate articles before ranking. Cloudflare D1 stores full

@@ -74,6 +74,39 @@ before treating it as a stable benchmark item. Clef also classified an exomoon-c
 contradicted where the source supports only `unsupported` because it describes a possibility without
 confirming composition.
 
+## Recent D1 shadow replay
+
+On December 12, 2026, Clef Flash and Clef were run against ten recent Cloudflare D1 articles. The
+runner read each saved summary, source text, and stored production Llama decisions, then sent the
+same summary claims and up to 24,000 source characters to each Clef model through the `clipfeed` AI
+Gateway. It made no D1 writes, remediation calls, archive decisions, or publication calls.
+
+| Shadow model | Completed calls | Claim agreement with stored Llama | Article gate differences | Mean latency |
+| ------------ | --------------: | --------------------------------: | -----------------------: | -----------: |
+| Clef Flash   |           10/10 |                             73/75 |                     0/10 |       0.67 s |
+| Clef         |           10/10 |                             68/75 |                     0/10 |       0.82 s |
+
+Each model reported 28,758 input tokens across its ten calls. This is a recent-production replay,
+not a live parallel pipeline deployment. Agreement with the stored Llama decisions is not a quality
+score: Llama is a baseline, not a gold label, and the candidates were not independently adjudicated
+for this replay. Neither Clef variant changed the article-level pass/weak/fail gate in this sample.
+Review the per-claim disagreements in the private HTML report before considering any live shadow
+deployment or production switch. The run did not return billable cost data.
+
+The private report is
+`.clipfeed-eval/faithfulness-shadow-2026-12-12/faithfulness-shadow-report.html`. Repeat the replay
+with a Cloudflare API token that can read D1 and run Workers AI through the Gateway:
+
+```sh
+deno task eval:models faithfulness-shadow --size 10 --days 30 --out-dir .clipfeed-eval/faithfulness-shadow-live
+```
+
+Rebuild its standalone HTML without contacting D1 or calling any models:
+
+```sh
+deno task eval:models faithfulness-shadow-report --input .clipfeed-eval/faithfulness-shadow-live/responses.json
+```
+
 ## Article ranker pilot
 
 One private fresh-source snapshot (99 candidates, 15 target picks) was run on December 11, 2026.
