@@ -27,10 +27,14 @@ production Haiku 4.5 route. Gemma 4 was cheaper but accepted fewer English cases
 more retries and its estimated cost advantage was not consistent across languages. Keep the
 production configuration until a larger, representative run confirms quality and actual billed cost.
 
-The HTTP 402 responses do not identify the cause in the current report because the runner stores
-only the status code. Cloudflare documents HTTP 402 for multiple billing and credential conditions.
-Check AI Gateway Unified Billing credits and provider access, or configure provider keys (BYOK),
-before retrying GPT-6 Luna and Kimi K3.1 Pro. See
+The initial HTTP 402 responses did not identify the cause because that run stored only the status
+code. A one-article diagnostic with the updated evaluator returned HTTP 402/code 2021 for Kimi, with
+the safe category `payment_error`; GPT-6 Luna returned HTTP 402 without a structured error code. The
+evaluator preserves numeric codes and a small allowlist of reason categories without storing
+provider messages, which could contain request-specific details. Cloudflare documents code 2021 for
+both provider payment errors on BYOK credentials and insufficient Unified Billing credits, so this
+does not yet distinguish the cause. Check AI Gateway credits and provider access or configure
+provider keys (BYOK). See
 [AI Gateway troubleshooting](https://developers.cloudflare.com/ai-gateway/reference/troubleshooting/)
 and [Unified Billing](https://developers.cloudflare.com/ai-gateway/features/unified-billing/).
 
@@ -57,8 +61,8 @@ old-versus-new criteria distinction before using it in a later benchmark.
 
 ## Next steps
 
-1. Resolve AI Gateway billing or provider credentials for GPT-6 Luna and Kimi K3.1 Pro, then rerun
-   those models on the same pilot snapshot.
+1. Check AI Gateway credits and OpenAI/Moonshot provider access, then rerun GPT-6 Luna and Kimi K3.1
+   Pro on the same pilot snapshot.
 2. Expand the private labeled D1 dataset before making any model-selection decision. Keep the
    holdout fixed and do not use it to tune prompts or thresholds.
 3. Capture actual provider or Cloudflare billing for each route and compare it with the runner's
