@@ -1,172 +1,173 @@
-# План оценки и обновления моделей ClipFeed
+# ClipFeed Model Evaluation and Upgrade Plan
 
-Статус — на ревью. После согласования переносим план в `iumalabs/clipfeed` как один эпик с дочерними
-issues. Названия и критерии приёмки ниже можно использовать в GitHub.
+Status: under review. After approval, track this plan in `iumalabs/clipfeed` as an epic with child
+issues. The proposed titles and acceptance criteria below can be used in GitHub.
 
-## Цель эпика
+## Epic goal
 
-**Выбрать модели ClipFeed по качеству и стоимости на реальных статьях.** Сравнить текущую модель
-сводок с пятью кандидатами из таблицы ниже, а текущую проверку фактов и отбор статей — с Clef. На
-выходе получить воспроизводимый набор тестов, HTML-отчёт о сравнении и решение по каждой роли.
+**Choose ClipFeed models based on quality and cost on real articles.** Compare the current summary
+model with the five candidates below, and compare the current fact-checking and article-selection
+models with Clef. Deliver a reproducible evaluation suite, an HTML comparison report, and a decision
+for each model role.
 
-Оценку проводим вне очереди публикации. Поиск и эмбеддинги за пределами эпика.
+Run evaluations outside the publishing queue. Search and embeddings are outside this epic.
 
-## Стори 1. Собрать и разметить выборку из Cloudflare D1
+## Story 1. Sample and label articles from Cloudflare D1
 
-- Источник — таблица `articles` в D1 `clipfeed`, привязка `DB`. После старта сделать ограниченную
-  выборку через `SELECT`. Для отбора использовать источник, дату, язык, длину, способ добавления,
-  статус и вердикт. `full_text` выгрузить только для выбранных ID. Исторические `summary_json` и
-  `faithfulness_json` использовать как подсказки при разборе кейсов. Эталонную разметку сверять с
-  исходным текстом. [Схема статьи](../migrations/0001_init.sql) ·
-  [Схема проверки](../migrations/0004_add_faithfulness.sql) · [Привязка D1](../wrangler.toml)
-- Начать с пяти статей для проверки прогона, затем собрать около 30 из разных источников. Включить
-  короткие новости, длинные технические тексты, русские и английские источники, кейсы с числами,
-  единицами, датами и важными оговорками. Если в D1 есть сохранённые тексты для ранее спорных
-  вердиктов или архивированных статей, взять несколько таких случаев.
-- На статью разметить 2–4 обязательных факта и 2–3 утверждения для судьи с вердиктом `supported`,
-  `unsupported` или `contradicted`. Для подтверждений и противоречий записать фрагмент источника.
-  Зафиксировать примерно 20 статей для настройки и 10 для итоговой проверки. Статьи об одном событии
-  держать в одной части выборки.
-- Исходные тексты, полные ответы моделей и разметку хранить в закрытых рабочих артефактах. В
-  репозитории держать схему, инструкции, синтетические фикстуры и сводные результаты. Для
-  воспроизводимости записать ID статьи, время выборки и хеш текста.
+- Use the `articles` table in the `clipfeed` D1 database, bound as `DB`. After kickoff, run a
+  bounded `SELECT` to choose articles using source, date, language, length, ingestion method,
+  status, and verdict. Fetch `full_text` only for selected IDs. Use historical `summary_json` and
+  `faithfulness_json` as review hints. Verify every gold label against the source text.
+  [Article schema](../migrations/0001_init.sql) ·
+  [Faithfulness schema](../migrations/0004_add_faithfulness.sql) · [D1 binding](../wrangler.toml)
+- Start with five articles to validate the runner, then build a set of about 30 from varied sources.
+  Include short news, long technical articles, Russian and English sources, and examples involving
+  numbers, units, dates, and important qualifications. If D1 contains saved text for disputed
+  verdicts or archived articles, include some of those cases.
+- Label 2–4 required facts and 2–3 claims per article for the judge, using `supported`,
+  `unsupported`, or `contradicted`. Record source evidence for supported and contradicted claims.
+  Reserve about 20 articles for development and 10 for final evaluation. Keep articles about the
+  same event in the same split.
+- Keep source text, full model responses, and labels in private working artifacts. Store schemas,
+  instructions, synthetic fixtures, and aggregate results in the repository. Record article IDs,
+  sampling time, and text hashes for reproducibility.
 
-**Приёмка.** Снимок выборки версионирован. Разметку можно проследить до источника. По каждому классу
-вердикта есть примеры, а состав итоговой выборки зафиксирован до настройки.
+**Acceptance criteria.** The dataset snapshot is versioned. Every label can be traced to its source.
+Each verdict class is represented, and the final evaluation split is fixed before tuning.
 
-Команда `deno task eval:models sample` читает D1 через REST API. В окружении нужны
-`CLOUDFLARE_ACCOUNT_ID`, `CLIPFEED_D1_ID` и `CLOUDFLARE_API_TOKEN` с разрешением `D1 Read`. По
-умолчанию пять статей сохраняются в `.clipfeed-eval/dataset.json`. Выборку можно сохранить под
-другим именем через `--out` и увеличить через `--size`. Перед прогоном заполнить `requiredFacts` и
-`claims`, а для итогового набора назначить `split` по группам статей. Хеш сверяется с исходным
-текстом при загрузке датасета. Закрытый каталог `.clipfeed-eval/` игнорируется Git.
+`deno task eval:models sample` reads D1 through the REST API. Set `CLOUDFLARE_ACCOUNT_ID`,
+`CLIPFEED_D1_ID`, and `CLOUDFLARE_API_TOKEN` with `D1 Read` permission. By default, five articles
+are saved to `.clipfeed-eval/dataset.json`. Use `--out` to choose a different path and `--size` to
+increase the sample. Fill in `requiredFacts` and `claims` before the run, then assign `split` values
+by article group for the final set. The loader checks each text hash. Git ignores the private
+`.clipfeed-eval/` directory.
 
-## Стори 2. Сделать воспроизводимый Deno-прогон сводок
+## Story 2. Build a reproducible Deno summary evaluation runner
 
-| Модель              | ID для прогона                              | Зачем сравниваем                                                                                                                                                                                             |
-| ------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Claude Haiku 4.5    | `claude-haiku-4-5-20251001`                 | Базовая модель из [текущего конфига](../wrangler.toml). Перед прогоном подтвердить фактическую модель продакшена.                                                                                            |
-| Claude Haiku 5.5    | `claude-haiku-5-5` через Anthropic Messages | Прямое обновление на маршруте Anthropic. [Каталог Cloudflare](https://developers.cloudflare.com/ai/models/anthropic/claude-haiku-5.5/)                                                                       |
-| GPT‑6 Luna          | `openai/gpt-6-luna` через AI Gateway        | Кандидат для массовой генерации с низкой стоимостью. [Каталог Cloudflare](https://developers.cloudflare.com/ai/models/openai/gpt-6-luna/)                                                                    |
-| Gemma 4 26B         | `@cf/google/gemma-4-26b-a4b-it`             | Экономичный кандидат, размещённый на Workers AI. [Каталог Cloudflare](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/)                                                               |
-| DeepSeek V4.1 Flash | `@cf/deepseek-ai/deepseek-v4.1-flash-1017`  | Кандидат на Workers AI для длинных технических исходников. Требует Workers Paid или кредитов AI Gateway. [Каталог Cloudflare](https://developers.cloudflare.com/workers-ai/models/deepseek-v4.1-flash-1017/) |
-| Kimi K3.1 Pro       | `moonshotai/kimi-k3.1-pro` через AI Gateway | Сравнение с более дорогой моделью на полноте и точности сводок. [Каталог Cloudflare](https://developers.cloudflare.com/ai/models/moonshotai/kimi-k3.1-pro/)                                                  |
+| Model               | Evaluation ID                                 | Why compare it                                                                                                                                                                                    |
+| ------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Haiku 4.5    | `claude-haiku-4-5-20251001`                   | Baseline from the [current config](../wrangler.toml). Confirm the actual production model before the run.                                                                                         |
+| Claude Haiku 5.5    | `claude-haiku-5-5` through Anthropic Messages | Direct upgrade on the Anthropic route. [Cloudflare catalog](https://developers.cloudflare.com/ai/models/anthropic/claude-haiku-5.5/)                                                              |
+| GPT-6 Luna          | `openai/gpt-6-luna` through AI Gateway        | Candidate for low-cost, high-volume generation. [Cloudflare catalog](https://developers.cloudflare.com/ai/models/openai/gpt-6-luna/)                                                              |
+| Gemma 4 26B         | `@cf/google/gemma-4-26b-a4b-it`               | Cost-efficient model hosted on Workers AI. [Cloudflare catalog](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/)                                                          |
+| DeepSeek V4.1 Flash | `@cf/deepseek-ai/deepseek-v4.1-flash-1017`    | Workers AI candidate for long technical sources. Requires Workers Paid or AI Gateway credits. [Cloudflare catalog](https://developers.cloudflare.com/workers-ai/models/deepseek-v4.1-flash-1017/) |
+| Kimi K3.1 Pro       | `moonshotai/kimi-k3.1-pro` through AI Gateway | Compare a higher-cost candidate for summary completeness and accuracy. [Cloudflare catalog](https://developers.cloudflare.com/ai/models/moonshotai/kimi-k3.1-pro/)                                |
 
-Terra — дополнительный кандидат для сложных случаев, если сравнение выявит повторяющиеся ошибки у
-более дешёвых моделей.
+Terra can be an additional candidate for difficult cases if cheaper models show recurring errors.
 
-- Добавить отдельную команду для eval. Она принимает версию выборки, точные ID моделей и параметры
-  прогона. Переиспользовать промпты, разбор JSON и валидаторы ClipFeed. Вызовы выполнять через
-  Anthropic Messages для Haiku, Responses API для Luna, Workers AI для Gemma и DeepSeek, Chat
-  Completions для Kimi. Проверить обе ветки генерации: русскую сводку и английскую по запросу.
-- Прогнать все модели из таблицы на одних и тех же пяти статьях из D1 по общим критериям. Отдельно
-  проверить поведение через обычные адаптеры ClipFeed с их лимитами входа и повторными попытками.
-  Зафиксировать версию промпта, параметры генерации, фактическую модель и провайдера, задержку,
-  число попыток и токены. Стоимость отмечать как расчётную, если провайдер не вернул фактические
-  данные.
-- Измерять валидный ответ с первой попытки и после повтора, покрытие обязательных фактов,
-  существенные ошибки и стоимость принятой сводки. Последнюю считать как все расходы на попытки,
-  включая окончательно отклонённые ответы, делённые на число принятых сводок. Ручную проверку
-  первого набора провести со скрытыми названиями моделей. Перед расширением выборки записать объём и
-  оценку стоимости прогона.
+- Add a dedicated evaluation command that accepts a dataset version, exact model IDs, and run
+  parameters. Reuse ClipFeed prompts, JSON parsing, and validators. Use Anthropic Messages for
+  Haiku, Responses API for Luna, Workers AI for Gemma and DeepSeek, and Chat Completions for Kimi.
+  Test both generation paths: Russian summaries and English summaries on request.
+- Run every model in the table on the same five D1 articles with shared criteria. Also exercise the
+  standard ClipFeed adapters with their input limits and retries. Record the prompt version,
+  generation parameters, returned model and provider, latency, attempts, and tokens. Mark cost as an
+  estimate when the provider does not return actual billing data.
+- Measure valid responses on the first attempt and after retries, required-fact coverage, material
+  errors, and cost per accepted summary. Calculate the last metric as all attempt costs, including
+  responses eventually rejected, divided by the number of accepted summaries. Blind model names for
+  manual review of the first set. Estimate run size and cost before expanding the sample.
 
-### HTML-отчёт
+### HTML report
 
-После каждого прогона формировать самостоятельный файл `report.html`, который открывается локально в
-браузере без сервера и сети. Числа и детали показывать в HTML. Команда Deno выводит статус прогона и
-путь к файлу. Структурированный `report.json` позволяет заново собрать HTML из сохранённых
-результатов без повторных вызовов моделей.
+Create a standalone `report.html` after every run. It should open locally in a browser without a
+server or network access. Show metrics and details in HTML. The Deno command should print the run
+status and report path. A structured `report.json` should allow rebuilding the HTML without calling
+the models again.
 
-Для прогона задать `CF_AI_GATEWAY_ID`, `CLOUDFLARE_ACCOUNT_ID` и `CLOUDFLARE_API_TOKEN` с
-разрешением `Workers AI Read`. Gateway должен иметь доступ к выбранным провайдерам и их биллингу.
-Для пересборки HTML достаточно файла `report.json`.
+Set `CF_AI_GATEWAY_ID`, `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN` with `Workers AI Read`
+permission for inference. The Gateway must have access to the selected providers and their billing.
+The `report.json` file is sufficient to rebuild the HTML report.
 
 ```sh
 deno task eval:models run --split pilot --out-dir .clipfeed-eval/pilot-run
 deno task eval:models report --input .clipfeed-eval/pilot-run/report.json
 ```
 
-Ручную проверку можно добавить при пересборке через `--reviews path/to/reviews.json`. Файл содержит
-массив записей с `articleId`, `modelId`, `language`, `coveredFactIndices` (индексы с нуля) и
-`errors` (список существенных ошибок). Покрытие фактов и ошибки в отчёте считаются по проверенным
-вручную ответам. Для отдельного запуска отложенной выборки используйте `--split holdout`.
+Add manual reviews when rebuilding with `--reviews path/to/reviews.json`. The file contains records
+with `articleId`, `modelId`, `language`, `coveredFactIndices` (zero-based indices), and `errors`
+(material errors). The report derives fact coverage and errors from reviewed responses. Use
+`--split holdout` to run the reserved evaluation set separately.
 
-- **Сводка по моделям.** Таблица с числом проверенных и пропущенных кейсов, долей валидных ответов,
-  покрытием обязательных фактов, существенными ошибками, задержкой и стоимостью принятой сводки.
-  Показать базовую модель, разницу относительно неё и отдельные результаты для русской и английской
-  веток.
-- **Разбор статей.** Фильтры по модели, языку и типу ошибки. Из таблицы можно открыть статью,
-  раскрыть исходный текст, увидеть эталонные факты и сравнить ответы моделей рядом. Рядом с каждым
-  ответом показать замечания, число попыток и причину пропуска или сбоя, если он был.
-- **Параметры прогона.** Версия выборки и промпта, фактические ID моделей и провайдеров, дата,
-  параметры генерации и способ расчёта стоимости. Текст статьи и ответы отображать как текстовые
-  данные. Отчёт с исходниками хранить вместе с закрытыми рабочими артефактами выборки.
+- **Model summary.** Show evaluated and skipped cases, valid-response rate, required-fact coverage,
+  material errors, latency, and cost per accepted summary. Include the baseline, deltas against it,
+  and separate results for Russian and English.
+- **Article review.** Add filters for model, language, and error type. Let readers open an article,
+  expand its source text, see gold facts, and compare model responses side by side. Show review
+  notes, attempt counts, and any skip or failure reason beside each response.
+- **Run parameters.** Show dataset and prompt versions, actual model and provider IDs, date,
+  generation parameters, and cost calculation method. Render article text and model responses as
+  text. Keep reports containing source text with the private dataset artifacts.
 
-**Приёмка.** Один запуск строит HTML-отчёт по кейсам и моделям. В браузере можно перейти от метрики
-к конкретному ответу, найти ошибку и сопоставить ответы моделей для одной статьи. HTML повторно
-генерируется из сохранённых результатов. Повтор на том же снимке использует тот же вход. Результаты
-не записываются в статьи и не отправляются в очередь. Разбор ответов, подсчёт метрик и генерация
-отчёта покрыты тестами на фикстурах. Базовые команды CI обходятся без живых вызовов моделей.
+**Acceptance criteria.** One run creates an HTML report for the cases and models. Readers can move
+from a metric to an individual response, find errors, and compare models on the same article. The
+HTML can be rebuilt from saved results. Repeating a run on the same snapshot uses the same input.
+Results are not written to articles or sent to the publishing queue. Fixtures cover response
+parsing, metric calculation, and report generation. Standard CI commands do not call live models.
 
-## Стори 3. Сравнить Clef с текущей проверкой фактов
+## Story 3. Compare Clef with the current fact-checking judge
 
-- Подать текущему судье, `@cf/cloudflare/clef-flash` и при необходимости `@cf/cloudflare/clef` одни
-  и те же пары «источник + утверждение». Сравнить три класса вердиктов и отдельно проверить
-  достаточность доказательств там, где их требует действующий пайплайн. Jev через AI Gateway можно
-  добавить в тот же прогон, если нужен второй ориентир для decision-моделей.
-- Отдельно посчитать пропущенные противоречия, ложные отклонения корректных утверждений и долю
-  случаев, которые пришлось бы отправлять текущему судье при неуверенном ответе. Порог выбрать на
-  выборке для настройки, затем один раз проверить на отложенной части. Замерить задержку и стоимость
-  вместе с дополнительными вызовами судьи.
+- Send the same source-and-claim pairs to the current judge, `@cf/cloudflare/clef-flash`, and, if
+  needed, `@cf/cloudflare/clef`. Compare all three verdict classes and separately check evidence
+  sufficiency where the current pipeline requires it. Jev through AI Gateway can be added as another
+  decision-model baseline.
+- For the labeled pilot, run
+  `deno task eval:models faithfulness-report --input .clipfeed-eval/clef-faithfulness/responses.json`.
+  The command saves `faithfulness-report.html` beside the input, with gold evidence, model answers,
+  Clef confidence, per-class metrics, latency, and disagreements. The report can be opened locally;
+  source text and model responses remain in the Git-ignored private directory.
+- Separately count missed contradictions, false rejections of correct claims, and the share of cases
+  that would need escalation to the current judge when a candidate is uncertain. Choose a threshold
+  on the development set, then evaluate it once on the holdout. Measure latency and cost, including
+  any additional judge calls.
 
-**Приёмка.** Раздел HTML-отчёта показывает разницу по классам, спорные примеры и возможное влияние
-на решение об архивации. Кандидат с неоднозначными результатами остаётся в параллельном прогоне без
-влияния на публикацию.
+**Acceptance criteria.** The HTML report shows per-class differences, disputed examples, and their
+potential effect on article archiving. Candidates with ambiguous results remain in a parallel run
+without affecting publication.
 
-## Стори 4. Проверить Clef для тем и релевантности статей
+## Story 4. Evaluate Clef for article topics and relevance
 
-- Собрать минимум три снимка списка кандидатов до ранжирования. Cloudflare D1 хранит тексты и
-  итоговые статьи. Полный список кандидатов код собирает из лент на каждом запуске. Для сравнения
-  потребуется сохранить отдельный снимок входа ранжирования в режиме прогона без публикации, включая
-  кандидатов, которые не были выбраны. Взять тексты из D1, а для кандидатов без статьи в D1
-  использовать те заголовки и описания, которые уже поступают в ранжирование.
-  [Как собирается список кандидатов](../packages/api/src/agent/agent.ts)
-- Разметить релевантность и тему. Сравнить текущую модель и Clef-flash на одних списках, с
-  одинаковыми интересами пользователя, квотами, дедупликацией и ограничениями по источникам.
-  Посчитать долю релевантных статей в итоговом топе, пропущенные хорошие статьи и распределение по
-  темам и источникам. Замерить задержку и стоимость на подборку целиком, включая число вызовов Clef.
+- Collect at least three snapshots of candidate articles before ranking. Cloudflare D1 stores full
+  text and selected articles. The complete candidate list is assembled from feeds on every run. To
+  compare ranking, save a separate snapshot of the ranking input in a no-publish mode, including
+  candidates that were not selected. Use D1 text when available. For candidates missing from D1, use
+  the titles and descriptions already passed to ranking.
+  [How the candidate list is assembled](../packages/api/src/agent/agent.ts)
+- Label relevance and topic. Compare the current model and Clef Flash on identical lists with the
+  same user interests, quotas, deduplication, and source limits. Measure relevant articles in the
+  final top results, missed relevant articles, topic and source distribution, latency, and cost per
+  complete batch, including the number of Clef calls.
 
-**Приёмка.** Ранжирование можно повторить на сохранённом снимке. Раздел HTML-отчёта показывает
-итоговые списки рядом и причины расхождений. Есть решение, оправдан ли отдельный вызов Clef для
-классификации.
+**Acceptance criteria.** Ranking can be repeated from a saved snapshot. The HTML report shows final
+lists side by side and explains disagreements. The results support a decision on whether a separate
+Clef classification call is worthwhile.
 
-## Стори 5. Принять решение и подготовить переключение
+## Story 5. Decide and prepare a model rollout
 
-- На отложенной выборке сравнить кандидатов с исходным пайплайном. До прогона согласовать допустимую
-  разницу в качестве и целевую экономию. Предложение для первой проверки — любой новый случай с
-  существенным искажением фактов разобрать вручную до переключения. Вывод на маленькой выборке
-  считать предварительным и записать, на каких случаях он основан.
-- В итоговом отчёте указать, где выполняется модель и кто выставляет счёт. Сопоставить нативные
-  варианты Workers AI и сторонние модели через AI Gateway с Unified Billing по одному сценарию
-  нагрузки, с учётом бесплатного лимита Workers AI, комиссии за кредиты и повторных попыток.
-- Если кандидат выигрывает, дать каждой роли свою настройку модели. Для сводок рассмотреть alias AI
-  Gateway после проверки совместимости протоколов. Резерв на ошибку провайдера можно настроить в
-  Gateway. Повтор после невалидной сводки остаётся решением пайплайна и учитывается в его лимите
-  попыток.
-- Проверить выбранную конфигурацию на ограниченной доле новых материалов. Смотреть качество, ошибки,
-  повторные попытки, задержку и расход в тех же разрезах, что в eval. Зафиксировать прежние значения
-  конфигурации, шаги отката и способ проверить восстановление обработки. При слабых результатах
-  закрыть стори отчётом с обоснованием отложенного переключения.
+- Compare candidates with the existing pipeline on the holdout set. Agree on acceptable quality
+  changes and target savings before the run. For the first evaluation, manually review every new
+  material factual error before considering a switch. Treat small-sample conclusions as preliminary
+  and record the cases behind them.
+- Record where each model runs and who bills for it. Compare Workers AI models and third-party
+  models through AI Gateway Unified Billing under the same workload, including Workers AI free tier,
+  credit fees, and retries.
+- If a candidate wins, configure a model per role. For summaries, consider an AI Gateway alias after
+  checking protocol compatibility. Configure a provider fallback in Gateway if appropriate. Keep
+  retries for invalid summaries in the application pipeline and include them in its attempt limit.
+- Verify the selected configuration on a limited share of new material. Track quality, errors,
+  retries, latency, and spend using the same breakdowns as the evaluation. Record previous config
+  values, rollback steps, and how to confirm processing is restored. If results are weak, close the
+  story with a report explaining why rollout was deferred.
 
-**Приёмка эпика.** По каждой роли есть раздел HTML-отчёта и решение, которое можно объяснить на
-конкретных примерах. Для принятой замены проверены обычный путь, резерв и откат. Если замена не
-прошла, результаты и датасет готовы для следующего сравнения.
+**Epic acceptance criteria.** Each model role has an HTML report section and a decision backed by
+specific examples. For every accepted replacement, verify the normal path, fallback, and rollback.
+If a candidate is rejected, preserve the results and dataset for the next comparison.
 
-Порядок работ — **1 → 2 → 3 и 4 → 5**. Первый контрольный результат — пять статей из D1, открываемый
-в браузере HTML-отчёт по базовой модели и всем пяти кандидатам и список ошибок, которые стоит
-добавить в разметку.
+Work order: **1 → 2 → 3 and 4 → 5**. The first checkpoint is an HTML report in a browser for five D1
+articles, comparing the baseline with all five candidates, plus a list of errors to add to the
+labels.
 
-## Ссылки
+## References
 
 - [Cloudflare Decision Models](https://developers.cloudflare.com/workers-ai/concepts/decision-models/)
 - [Cloudflare AI Gateway Model Aliases](https://developers.cloudflare.com/ai-gateway/features/routing/model-aliases/)
