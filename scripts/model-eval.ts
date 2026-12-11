@@ -1,0 +1,130 @@
+import { dirname, join } from "node:path";
+import { type CloudflareAccess, object, readDataset, sampleD1 } from "./model-eval/dataset.ts";
+import { models, requestModel } from "./model-eval/providers.ts";
+import { readReviews, renderReport } from "./model-eval/report.ts";
+import { type EvalRun, type Language, runEval } from "./model-eval/run.ts";
+
+function options(args: string[], supported: string[]): Map<string, string> {
+  const values = new Map<string, string>();
+  for (let i = 0; i < args.length; i += 2) {
+    const key = args[i];
+    const value = args[i + 1];
+    if (!supported.includes(key) || !value || value.startsWith("--") || values.has(key)) {
+      throw new Error(`Invalid option: ${key}.`);
+    }
+    values.set(key, value);
+  }
+  return values;
+}
+
+function env(name: string): string {
+  const value = Deno.env.get(name)?.trim();
+  if (!value) throw new Error(`Set ${name} in your environment.`);
+  return value;
+}
+
+function access(): CloudflareAccess {
+  return { account: env("CLOUDFLARE_ACCOUNT_ID"), token: env("CLOUDFLARE_API_TOKEN") };
+}
+
+async function writePrivate(path: string, content: string): Promise<void> {
+  await Deno.mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  await Deno.writeTextFile(path, content, { createNew: true, mode: 0o600 });
+}
+
+async function main(args: string[]): Promise<void> {
+  const [command, ...rest] = args;
+  if (command === "sample") {
+    const flags = options(rest, ["--out", "--size"]);
+    const size = Number(flags.get("--size") ?? "5");
+    if (!Number.isInteger(size) || size < 1 || size > 40) {
+      throw new Error("Choose a sample size between 1 and 40.");
+    }
+    const path = flags.get("--out") ?? ".clipfeed-eval/dataset.json";
+    const dataset = await sampleD1(access(), env("CLIPFEED_D1_ID"), size);
+    await writePrivate(path, JSON.stringify(dataset, null, 2) + "\n");
+    console.log(`Sample saved to ${path}`);
+    return;
+  }
+  if (command === "run") {
+    const flags = options(rest, ["--dataset", "--out-dir", "--models", "--languages", "--split"]);
+    const dataset = await readDataset(
+      JSON.parse(await Deno.readTextFile(flags.get("--dataset") ?? ".clipfeed-eval/dataset.json")),
+    );
+    const split = flags.get("--split");
+    if (split && !["pilot", "development", "holdout"].includes(split)) {
+      throw new Error("Unknown split.");
+    }
+    dataset.articles = dataset.articles.filter((article) =>
+      split ? article.split === split : article.split !== "holdout"
+    );
+    if (!dataset.articles.length) throw new Error("No articles in the selected split.");
+    const modelIds = flags.get("--models")?.split(",") ?? models.map((model) => model.id);
+    const languages = flags.get("--languages")?.split(",") ?? ["ru", "en"];
+    if (
+      languages.some((language) => language !== "ru" && language !== "en") ||
+      new Set(languages).size !== languages.length
+    ) {
+      throw new Error("Choose ru, en, or ru,en for --languages.");
+    }
+    const gateway = { ...access(), gateway: env("CF_AI_GATEWAY_ID") };
+    const outDir = flags.get("--out-dir") ??
+      join(".clipfeed-eval", new Date().toISOString().replaceAll(":", "-"));
+    await Deno.mkdir(dirname(outDir), { recursive: true, mode: 0o700 });
+    await Deno.mkdir(outDir, { mode: 0o700 });
+    console.log("Evaluation started.");
+    const run = await runEval(
+      dataset,
+      modelIds,
+      languages as Language[],
+      (model, system, user, budget) => requestModel(gateway, model, system, user, budget),
+    );
+    const path = join(outDir, "report.html");
+    await writePrivate(join(outDir, "report.json"), JSON.stringify(run, null, 2) + "\n");
+    await writePrivate(path, renderReport(run));
+    if (run.cases.every((row) => row.attempts.every((attempt) => attempt.error))) {
+      Deno.exitCode = 1;
+      console.error(`All inference requests failed. Report saved to ${path}`);
+    } else {
+      console.log(`Report saved to ${path}`);
+    }
+    return;
+  }
+  if (command === "report") {
+    const flags = options(rest, ["--input", "--out", "--reviews"]);
+    const input = flags.get("--input");
+    if (!input) throw new Error("Provide --input pointing to report.json.");
+    const value = object(JSON.parse(await Deno.readTextFile(input)));
+    if (value.version !== 1 || !Array.isArray(value.models) || !Array.isArray(value.cases)) {
+      throw new Error("Expected a version 1 ClipFeed report.");
+    }
+    await readDataset(value.dataset);
+    const run = value as unknown as EvalRun;
+    const reviewPath = flags.get("--reviews");
+    const reviews = reviewPath
+      ? readReviews(JSON.parse(await Deno.readTextFile(reviewPath)), run)
+      : undefined;
+    const path = flags.get("--out") ?? join(dirname(input), "report.rebuilt.html");
+    await writePrivate(path, renderReport(run, reviews));
+    console.log(`Report saved to ${path}`);
+    return;
+  }
+  if (command === undefined || command === "--help") {
+    console.log(
+      "deno task eval:models sample [--size 5] [--out .clipfeed-eval/dataset.json]\n" +
+        "deno task eval:models run [--dataset path] [--out-dir directory] [--languages ru,en] [--split pilot] [--models id,id]\n" +
+        "deno task eval:models report --input path/to/report.json [--reviews path] [--out path]",
+    );
+    return;
+  }
+  throw new Error("Unknown command. Use --help for usage.");
+}
+
+if (import.meta.main) {
+  try {
+    await main(Deno.args);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "Model evaluation failed.");
+    Deno.exitCode = 1;
+  }
+}

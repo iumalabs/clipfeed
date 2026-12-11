@@ -1,0 +1,85 @@
+import { assert, assertEquals, assertStringIncludes } from "@std/assert";
+import { FEW_SHOT_EXAMPLE_SUMMARY } from "../../packages/api/src/pipeline/summarize.ts";
+import { type EvalDataset, sha256 } from "./dataset.ts";
+import { models, requestModel } from "./providers.ts";
+import { readReviews, renderReport } from "./report.ts";
+import { runEval } from "./run.ts";
+
+Deno.test("summary eval uses the ClipFeed correction prompt and builds a safe HTML report", async () => {
+  const source = "<script>alert('untrusted source')</script>";
+  const dataset: EvalDataset = {
+    version: "fixture-1",
+    sampledAt: "2026-01-01T00:00:00Z",
+    articles: [{
+      id: "fixture",
+      title: "Fixture <article>",
+      originalLanguage: "en",
+      source: null,
+      text: source,
+      textSha256: await sha256(source),
+      split: "pilot",
+      requiredFacts: ["One test fact"],
+      claims: [],
+    }],
+  };
+  const id = models[0].id;
+  let attempts = 0;
+  const run = await runEval(dataset, [id], ["ru"], (_model, _system, user) => {
+    attempts++;
+    assertStringIncludes(user, source);
+    if (attempts === 2) {
+      assertStringIncludes(user, "Your previous response did not meet these requirements");
+    }
+    return Promise.resolve({
+      returnedModel: "fixture-haiku",
+      inputTokens: 100,
+      outputTokens: 100,
+      estimatedUsd: 0.01,
+      text: attempts === 1 ? "bad json" : JSON.stringify(FEW_SHOT_EXAMPLE_SUMMARY),
+    });
+  });
+  assertEquals(attempts, 2);
+  assert(run.cases[0].attempts[0].violations?.length);
+  assert(run.cases[0].attempts[1].summary);
+  const reviews = readReviews([{
+    articleId: "fixture",
+    modelId: id,
+    language: "ru",
+    coveredFactIndices: [0],
+    errors: ["<bad claim>"],
+  }], run);
+  const html = renderReport(run, reviews);
+  assertStringIncludes(html, "Fixture &lt;article&gt;");
+  assertStringIncludes(html, "&lt;bad claim&gt;");
+  assertStringIncludes(html, "$0.0200");
+  assertStringIncludes(html, "Готово после повтора");
+  assert(!html.includes(source));
+});
+
+Deno.test("six eval models use supported Cloudflare Gateway protocols and private payload logs", async () => {
+  const endpoints = ["messages", "messages", "responses", "run", "run", "chat/completions"];
+  const replies = [
+    { content: [{ type: "text", text: "result" }] },
+    { content: [{ type: "text", text: "result" }] },
+    { output: [{ content: [{ type: "output_text", text: "result" }] }] },
+    { result: { response: "result", usage: { prompt_tokens: 10, completion_tokens: 20 } } },
+    { result: { choices: [{ message: { content: "result" } }] } },
+    { choices: [{ message: { content: "result", reasoning_content: "private reasoning" } }] },
+  ];
+  for (const [i, model] of models.entries()) {
+    const reply = await requestModel(
+      { account: "test", token: "fixture", gateway: "eval" },
+      model,
+      "System",
+      "User",
+      100,
+      (input, init) => {
+        assert(String(input).endsWith(`/${endpoints[i]}`));
+        assertEquals(new Headers(init?.headers).get("cf-aig-collect-log-payload"), "false");
+        assertEquals(JSON.parse(String(init?.body)).model, model.id);
+        return Promise.resolve(Response.json(replies[i]));
+      },
+    );
+    assertEquals(reply.text, "result");
+  }
+});
