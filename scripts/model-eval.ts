@@ -3,6 +3,11 @@ import { type CloudflareAccess, object, readDataset, sampleD1 } from "./model-ev
 import { models, requestModel } from "./model-eval/providers.ts";
 import { renderFaithfulnessReport } from "./model-eval/faithfulness-report.ts";
 import { faithfulnessModels, runFaithfulnessEval } from "./model-eval/faithfulness-run.ts";
+import {
+  runFaithfulnessShadow,
+  sampleFaithfulnessShadow,
+} from "./model-eval/faithfulness-shadow.ts";
+import { renderFaithfulnessShadowReport } from "./model-eval/faithfulness-shadow-report.ts";
 import { readReviews, renderReport } from "./model-eval/report.ts";
 import { type EvalRun, type Language, runEval } from "./model-eval/run.ts";
 import { sampleRankerCandidates, validateRankerDataset } from "./model-eval/ranker-dataset.ts";
@@ -217,6 +222,47 @@ async function main(args: string[]): Promise<void> {
     }
     return;
   }
+  if (command === "faithfulness-shadow") {
+    const flags = options(rest, ["--size", "--days", "--out-dir"]);
+    const size = Number(flags.get("--size") ?? "10");
+    const days = Number(flags.get("--days") ?? "30");
+    const dataset = await sampleFaithfulnessShadow(
+      { ...access(), gateway: env("CF_AI_GATEWAY_ID") },
+      env("CLIPFEED_D1_ID"),
+      size,
+      days,
+    );
+    const gateway = { ...access(), gateway: env("CF_AI_GATEWAY_ID") };
+    const run = await runFaithfulnessShadow(gateway, dataset);
+    const outDir = flags.get("--out-dir") ??
+      join(
+        ".clipfeed-eval",
+        `faithfulness-shadow-${new Date().toISOString().replaceAll(":", "-")}`,
+      );
+    await Deno.mkdir(outDir, { recursive: true, mode: 0o700 });
+    await writePrivate(join(outDir, "responses.json"), JSON.stringify(run, null, 2) + "\n");
+    const htmlPath = join(outDir, "faithfulness-shadow-report.html");
+    await writePrivate(htmlPath, renderFaithfulnessShadowReport(run));
+    if (run.results.every((result) => result.error)) {
+      Deno.exitCode = 1;
+      console.error(`All shadow inference requests failed. Report saved to ${htmlPath}`);
+    } else {
+      console.log(
+        `Shadow replay completed for ${dataset.articles.length} recent D1 articles. Report saved to ${htmlPath}`,
+      );
+    }
+    return;
+  }
+  if (command === "faithfulness-shadow-report") {
+    const flags = options(rest, ["--input", "--out"]);
+    const input = flags.get("--input");
+    if (!input) throw new Error("Provide --input pointing to a private shadow responses.json.");
+    const value = JSON.parse(await Deno.readTextFile(input));
+    const path = flags.get("--out") ?? join(dirname(input), "faithfulness-shadow-report.html");
+    await writePrivate(path, renderFaithfulnessShadowReport(value), true);
+    console.log(`Shadow report saved to ${path}`);
+    return;
+  }
   if (command === undefined || command === "--help") {
     console.log(
       "deno task eval:models sample [--size 5] [--out .clipfeed-eval/dataset.json]\n" +
@@ -226,6 +272,8 @@ async function main(args: string[]): Promise<void> {
         "deno task eval:models run [--dataset path] [--out-dir directory] [--languages ru,en] [--split pilot] [--models id,id]\n" +
         "deno task eval:models report --input path/to/report.json [--reviews path] [--out path]\n" +
         "deno task eval:models faithfulness-run [--dataset path] [--split pilot] [--models id,id] [--out-dir directory]\n" +
+        "deno task eval:models faithfulness-shadow [--size 10] [--days 30] [--out-dir directory]\n" +
+        "deno task eval:models faithfulness-shadow-report --input path/to/responses.json [--out path]\n" +
         "deno task eval:models faithfulness-report --input path/to/responses.json [--out path]",
     );
     return;
