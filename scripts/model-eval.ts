@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 import { type CloudflareAccess, object, readDataset, sampleD1 } from "./model-eval/dataset.ts";
 import { models, requestModel } from "./model-eval/providers.ts";
 import { renderFaithfulnessReport } from "./model-eval/faithfulness-report.ts";
+import { faithfulnessModels, runFaithfulnessEval } from "./model-eval/faithfulness-run.ts";
 import { readReviews, renderReport } from "./model-eval/report.ts";
 import { type EvalRun, type Language, runEval } from "./model-eval/run.ts";
 
@@ -126,11 +127,55 @@ async function main(args: string[]): Promise<void> {
     console.log(`Faithfulness report saved to ${path}`);
     return;
   }
+  if (command === "faithfulness-run") {
+    const flags = options(rest, ["--dataset", "--out-dir", "--models", "--split"]);
+    const loaded = await readDataset(
+      JSON.parse(await Deno.readTextFile(flags.get("--dataset") ?? ".clipfeed-eval/dataset.json")),
+    );
+    const split = flags.get("--split");
+    if (split && !["pilot", "development", "holdout"].includes(split)) {
+      throw new Error("Unknown dataset split.");
+    }
+    const dataset = {
+      ...loaded,
+      articles: loaded.articles.filter((article) =>
+        (split ? article.split === split : article.split !== "holdout") &&
+        article.claims.length > 0
+      ),
+    };
+    if (!dataset.articles.length) throw new Error("No labeled articles in the selected split.");
+    const modelIds = flags.get("--models")?.split(",") ??
+      faithfulnessModels.map((model) => model.id);
+    const run = await runFaithfulnessEval(
+      { ...access(), gateway: env("CF_AI_GATEWAY_ID") },
+      dataset,
+      modelIds,
+    );
+    const outDir = flags.get("--out-dir") ??
+      join(".clipfeed-eval", `faithfulness-${new Date().toISOString().replaceAll(":", "-")}`);
+    await Deno.mkdir(outDir, { recursive: true, mode: 0o700 });
+    const responsePath = join(outDir, "responses.json");
+    await writePrivate(responsePath, JSON.stringify(run, null, 2) + "\n");
+    const htmlPath = join(outDir, "faithfulness-report.html");
+    await writePrivate(htmlPath, renderFaithfulnessReport(run));
+    if (
+      run.cases.every((row) =>
+        row.attempts.every((attempt) => attempt.http !== 200 || !attempt.data)
+      )
+    ) {
+      Deno.exitCode = 1;
+      console.error(`No usable model responses. Report saved to ${htmlPath}`);
+    } else {
+      console.log(`Faithfulness report saved to ${htmlPath}`);
+    }
+    return;
+  }
   if (command === undefined || command === "--help") {
     console.log(
       "deno task eval:models sample [--size 5] [--out .clipfeed-eval/dataset.json]\n" +
         "deno task eval:models run [--dataset path] [--out-dir directory] [--languages ru,en] [--split pilot] [--models id,id]\n" +
         "deno task eval:models report --input path/to/report.json [--reviews path] [--out path]\n" +
+        "deno task eval:models faithfulness-run [--dataset path] [--split pilot] [--models id,id] [--out-dir directory]\n" +
         "deno task eval:models faithfulness-report --input path/to/responses.json [--out path]",
     );
     return;
