@@ -1,4 +1,4 @@
-import { assert, assertEquals, assertStringIncludes } from "@std/assert";
+import { assert, assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
 import { FEW_SHOT_EXAMPLE_SUMMARY } from "../../packages/api/src/pipeline/summarize.ts";
 import { type EvalDataset, sha256 } from "./dataset.ts";
 import { models, requestModel } from "./providers.ts";
@@ -82,4 +82,59 @@ Deno.test("six eval models use supported Cloudflare Gateway protocols and privat
     );
     assertEquals(reply.text, "result");
   }
+});
+
+Deno.test("model errors retain Cloudflare error codes without exposing provider messages", async () => {
+  const model = models.find((entry) => entry.id === "openai/gpt-6-luna")!;
+  const error = await assertRejects(
+    () =>
+      requestModel(
+        { account: "test", token: "fixture", gateway: "eval" },
+        model,
+        "System",
+        "User",
+        100,
+        () =>
+          Promise.resolve(
+            Response.json({
+              success: false,
+              errors: [{
+                code: 2052,
+                message: "Insufficient unified billing balance; private detail",
+              }],
+            }, { status: 402 }),
+          ),
+      ),
+    Error,
+  );
+  assertEquals(
+    error.message,
+    "Cloudflare inference failed (HTTP 402, code 2052, reason insufficient_balance).",
+  );
+
+  const providerError = await assertRejects(
+    () =>
+      requestModel(
+        { account: "test", token: "fixture", gateway: "eval" },
+        model,
+        "System",
+        "User",
+        100,
+        () =>
+          Promise.resolve(
+            Response.json({
+              success: false,
+              errors: [{
+                code: 2021,
+                message: "Payment error from model using BYOK: private detail",
+              }],
+            }, { status: 402 }),
+          ),
+      ),
+    Error,
+  );
+  assertEquals(
+    providerError.message,
+    "Cloudflare inference failed (HTTP 402, code 2021, reason provider_payment_error).",
+  );
 });

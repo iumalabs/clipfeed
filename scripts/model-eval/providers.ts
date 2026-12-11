@@ -86,6 +86,90 @@ function count(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
+function cloudflareErrorCode(value: unknown): string | null {
+  const payload = object(value);
+  const errors = list(payload.errors).map(object);
+  const candidates = [...errors, object(payload.error)];
+  for (const error of candidates) {
+    const code = error.code;
+    if (typeof code === "number" && Number.isSafeInteger(code) && code >= 0) {
+      return String(code);
+    }
+    if (typeof code === "string" && /^\d{3,6}$/.test(code)) return code;
+  }
+  return null;
+}
+
+function cloudflareErrorReason(value: unknown, code: string | null): string | null {
+  const payload = object(value);
+  const errors = list(payload.errors).map(object);
+  const candidates = [...errors, object(payload.error)];
+  const knownReasons = new Set([
+    "insufficient_balance",
+    "unified_billing_disabled",
+    "provider_payment_error",
+    "provider_credentials_required",
+    "provider_unavailable",
+  ]);
+  for (const error of candidates) {
+    const extra = object(error.extra);
+    if (typeof extra.reason === "string" && knownReasons.has(extra.reason)) return extra.reason;
+  }
+  const messages = [
+    ...errors.map((error) => error.message),
+    object(payload.error).message,
+    payload.message,
+  ].filter((message): message is string => typeof message === "string").map((message) =>
+    message.toLowerCase()
+  );
+  if (
+    messages.some((message) =>
+      /insufficient.{0,40}balance|balance.{0,40}insufficient/.test(message)
+    )
+  ) {
+    return "insufficient_balance";
+  }
+  if (messages.some((message) => /unified billing is not enabled/.test(message))) {
+    return "unified_billing_disabled";
+  }
+  if (
+    messages.some((message) =>
+      /payment error from model using byok|provider rejected.{0,30}payment/.test(message)
+    )
+  ) {
+    return "provider_payment_error";
+  }
+  if (
+    messages.some((message) =>
+      /provider credentials?.{0,30}required|api key.{0,30}required/.test(message)
+    )
+  ) {
+    return "provider_credentials_required";
+  }
+  if (messages.some((message) => /unified billing.{0,40}unavailable/.test(message))) {
+    return "provider_unavailable";
+  }
+  if (code === "2052") return "insufficient_balance";
+  if (code === "2021") return "payment_error";
+  return null;
+}
+
+async function inferenceFailure(response: Response): Promise<Error> {
+  let payload: unknown;
+  try {
+    payload = await response.clone().json();
+  } catch {
+    payload = null;
+  }
+  const code = cloudflareErrorCode(payload);
+  const reason = cloudflareErrorReason(payload, code);
+  return new Error(
+    `Cloudflare inference failed (HTTP ${response.status}${code ? `, code ${code}` : ""}${
+      reason ? `, reason ${reason}` : ""
+    }).`,
+  );
+}
+
 function responseText(data: Record<string, unknown>, protocol: Protocol): string {
   switch (protocol) {
     case "responses":
@@ -156,10 +240,16 @@ export async function requestModel(
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(120_000),
   });
-  if (!response.ok) throw new Error(`Cloudflare inference failed (HTTP ${response.status}).`);
+  if (!response.ok) throw await inferenceFailure(response);
   const payload = object(await response.json());
   if (payload.success === false || payload.error) {
-    throw new Error("Cloudflare returned an inference error.");
+    const code = cloudflareErrorCode(payload);
+    const reason = cloudflareErrorReason(payload, code);
+    throw new Error(
+      `Cloudflare returned an inference error${code ? ` (code ${code}` : ""}${
+        reason ? `${code ? ", " : " ("}reason ${reason}` : ""
+      }${code || reason ? ")" : ""}.`,
+    );
   }
   const data = "result" in payload ? object(payload.result) : payload;
   const usage = object(data.usage);
