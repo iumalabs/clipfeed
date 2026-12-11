@@ -2,6 +2,10 @@
 
 Status: preliminary. No production model change is recommended from these small samples.
 
+The summary-generation table below records the initial pilot, which used Haiku 4.5 as the
+then-current production baseline. It is historical evidence only. New evaluation runs use Haiku 5.5
+as the Haiku reference and no longer include Haiku 4.5.
+
 ## Summary generation
 
 The five-article D1 pilot ran each candidate in Russian and English, for ten cases per model. The
@@ -22,10 +26,10 @@ Costs are application estimates from reported token usage and the prices configu
 evaluation runner. They are not Cloudflare invoices. The report records attempts, accepted
 summaries, manual reviews, and per-language results.
 
-Haiku 5.5 is a promising cost candidate in this pilot, but ten cases are not enough to replace the
-production Haiku 4.5 route. Gemma 4 was cheaper but accepted fewer English cases. DeepSeek needed
-more retries and its estimated cost advantage was not consistent across languages. Keep the
-production configuration until a larger, representative run confirms quality and actual billed cost.
+Haiku 5.5 is a promising cost candidate in this pilot, but ten cases are not enough for a production
+decision. Gemma 4 was cheaper but accepted fewer English cases. DeepSeek needed more retries and its
+estimated cost advantage was not consistent across languages. Keep the production configuration
+until a larger, representative run confirms quality and actual billed cost.
 
 The initial HTTP 402 responses did not identify the cause because that run stored only the status
 code. A one-article diagnostic with the updated evaluator returned HTTP 402/code 2021 for Kimi, with
@@ -69,6 +73,33 @@ guarantee an invitation. Keep the claim labeled `unsupported` and review this te
 before treating it as a stable benchmark item. Clef also classified an exomoon-composition claim as
 contradicted where the source supports only `unsupported` because it describes a possibility without
 confirming composition.
+
+## Article ranker pilot
+
+One private fresh-source snapshot (99 candidates, 15 target picks) was run on December 11, 2026.
+Haiku 5.5 used the production ranking prompt and fallback path. Clef decisions used the same
+downstream source/topic/diversity selection rules. This snapshot does not include the production D1,
+blocklist, robots, title/Jaccard, or semantic-dedup filters.
+
+| Ranker              | Selected | Attempts | Latency | Input tokens | Estimated cost |
+| ------------------- | -------: | -------: | ------: | -----------: | -------------: |
+| Haiku 5.5 reference |       15 |        2 |  6.17 s |       23,890 |       $0.00279 |
+| Clef 2              |       14 |        1 |  3.62 s |       38,206 |       $0.00917 |
+| Clef                |       15 |        1 |  6.59 s |       38,206 |       $0.00917 |
+| Clef Flash          |       14 |        1 |  3.46 s |       38,206 |       $0.00145 |
+
+Haiku 5.5 hit the production 400-token output limit on both attempts, so the existing fallback
+selected 15 candidates. Clef 2 and Clef Flash returned 14 picks; Clef returned 15. Clef cost uses
+the catalog input-token price and excludes output pricing; Haiku cost is estimated from reported
+usage. These estimates are not invoices. No relevance/topic labels have been reviewed, so this run
+does not measure precision, recall, or topic agreement. It is one snapshot, not enough for a model
+decision; collect at least two more snapshots and label this one in the HTML report first.
+
+The private snapshot and outputs are ignored by Git. Rebuild the standalone HTML with:
+
+```sh
+deno task eval:models ranker-report --input .clipfeed-eval/ranker-haiku-5.5/report.json --out .clipfeed-eval/ranker-haiku-5.5/report.html
+```
 
 ## Next steps
 

@@ -10,6 +10,7 @@
     "deploy": "deno task build && deno run -A npm:wrangler deploy",
     "test": "deno test -A",
     "eval:models": "deno run --allow-env=CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN,CLIPFEED_D1_ID,CF_AI_GATEWAY_ID --allow-net=api.cloudflare.com --allow-read --allow-write scripts/model-eval.ts",
+    "eval:ranker:sample": "deno run --allow-env=AGENT_DAILY_PICKS,INTEREST_TOPICS --allow-net=hacker-news.firebaseio.com,feeds.arstechnica.com,www.theverge.com,simonwillison.net,blog.cloudflare.com,www.technologyreview.com,www.tomshardware.com,www.phoronix.com,lwn.net,www.servethehome.com,feeds.feedburner.com --allow-read --allow-write scripts/model-eval.ts ranker-sample",
     "test:cov": "rm -rf .coverage && deno test -A --coverage=.coverage",
     "coverage": "deno task test:cov && deno coverage .coverage --exclude='_test\\.(ts|tsx)$|/testing/|/vendor/|/scripts/'",
     "coverage:check": "deno task test:cov && deno coverage .coverage --exclude='_test\\.(ts|tsx)$|/testing/|/vendor/|/scripts/' --threshold=85",

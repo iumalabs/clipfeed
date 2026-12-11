@@ -1,14 +1,14 @@
 # ClipFeed Model Evaluation and Upgrade Plan
 
-Status: under review. After approval, track this plan in `iumalabs/clipfeed` as an epic with child
-issues. The proposed titles and acceptance criteria below can be used in GitHub.
+Status: implementation in progress. Haiku 5.5 is the reference model for new evaluation runs; do not
+include older Haiku versions in future model comparisons.
 
 ## Epic goal
 
-**Choose ClipFeed models based on quality and cost on real articles.** Compare the current summary
-model with the five candidates below, and compare the current fact-checking and article-selection
-models with Clef. Deliver a reproducible evaluation suite, an HTML comparison report, and a decision
-for each model role.
+**Choose ClipFeed models based on quality and cost on real articles.** Use the latest Haiku 5.5 as
+the summary and ranking reference, compare it with the other candidates below, and compare the
+current fact-checking and article-selection models with Clef. Deliver a reproducible evaluation
+suite, an HTML comparison report, and a decision for each model role.
 
 Run evaluations outside the publishing queue. Search and embeddings are outside this epic.
 
@@ -47,14 +47,13 @@ by article group for the final set. The loader checks each text hash. Git ignore
 
 ## Story 2. Build a reproducible Deno summary evaluation runner
 
-| Model               | Evaluation ID                                 | Why compare it                                                                                                                                                                                    |
-| ------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude Haiku 4.5    | `claude-haiku-4-5-20251001`                   | Baseline from the [current config](../wrangler.toml). Confirm the actual production model before the run.                                                                                         |
-| Claude Haiku 5.5    | `claude-haiku-5-5` through Anthropic Messages | Direct upgrade on the Anthropic route. [Cloudflare catalog](https://developers.cloudflare.com/ai/models/anthropic/claude-haiku-5.5/)                                                              |
-| GPT-6 Luna          | `openai/gpt-6-luna` through AI Gateway        | Candidate for low-cost, high-volume generation. [Cloudflare catalog](https://developers.cloudflare.com/ai/models/openai/gpt-6-luna/)                                                              |
-| Gemma 4 26B         | `@cf/google/gemma-4-26b-a4b-it`               | Cost-efficient model hosted on Workers AI. [Cloudflare catalog](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/)                                                          |
-| DeepSeek V4.1 Flash | `@cf/deepseek-ai/deepseek-v4.1-flash-1017`    | Workers AI candidate for long technical sources. Requires Workers Paid or AI Gateway credits. [Cloudflare catalog](https://developers.cloudflare.com/workers-ai/models/deepseek-v4.1-flash-1017/) |
-| Kimi K3.1 Pro       | `moonshotai/kimi-k3.1-pro` through AI Gateway | Compare a higher-cost candidate for summary completeness and accuracy. [Cloudflare catalog](https://developers.cloudflare.com/ai/models/moonshotai/kimi-k3.1-pro/)                                |
+| Model               | Evaluation ID                                   | Why compare it                                                                                                                                                                                    |
+| ------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Haiku 5.5    | `anthropic/claude-haiku-5.5` through AI Gateway | Latest Haiku reference for new summary and ranking comparisons. [Cloudflare catalog](https://developers.cloudflare.com/ai/models/anthropic/claude-haiku-5.5/)                                     |
+| GPT-6 Luna          | `openai/gpt-6-luna` through AI Gateway          | Candidate for low-cost, high-volume generation. [Cloudflare catalog](https://developers.cloudflare.com/ai/models/openai/gpt-6-luna/)                                                              |
+| Gemma 4 26B         | `@cf/google/gemma-4-26b-a4b-it`                 | Cost-efficient model hosted on Workers AI. [Cloudflare catalog](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/)                                                          |
+| DeepSeek V4.1 Flash | `@cf/deepseek-ai/deepseek-v4.1-flash-1017`      | Workers AI candidate for long technical sources. Requires Workers Paid or AI Gateway credits. [Cloudflare catalog](https://developers.cloudflare.com/workers-ai/models/deepseek-v4.1-flash-1017/) |
+| Kimi K3.1 Pro       | `moonshotai/kimi-k3.1-pro` through AI Gateway   | Compare a higher-cost candidate for summary completeness and accuracy. [Cloudflare catalog](https://developers.cloudflare.com/ai/models/moonshotai/kimi-k3.1-pro/)                                |
 
 Terra can be an additional candidate for difficult cases if cheaper models show recurring errors.
 
@@ -140,14 +139,24 @@ without affecting publication.
   candidates that were not selected. Use D1 text when available. For candidates missing from D1, use
   the titles and descriptions already passed to ranking.
   [How the candidate list is assembled](../packages/api/src/agent/agent.ts)
-- Label relevance and topic. Compare the current model and Clef Flash on identical lists with the
-  same user interests, quotas, deduplication, and source limits. Measure relevant articles in the
-  final top results, missed relevant articles, topic and source distribution, latency, and cost per
+- Label relevance and topic. Compare Haiku 5.5 and Clef variants on identical saved candidate lists
+  with the same user interests and downstream source/topic/diversity selection rules. Record which
+  production input filters were not applied to each snapshot. Measure relevant articles in the final
+  top results, missed relevant articles, topic and source distribution, latency, and cost per
   complete batch, including the number of Clef calls.
 
 **Acceptance criteria.** Ranking can be repeated from a saved snapshot. The HTML report shows final
 lists side by side and explains disagreements. The results support a decision on whether a separate
 Clef classification call is worthwhile.
+
+The first private snapshot contains 99 fresh feed and Hacker News candidates. Its Haiku 5.5 and Clef
+outputs are recorded in the results document. Capture at least two more independent snapshots before
+making a model-selection decision. `deno task eval:ranker:sample` creates a local candidate
+snapshot, `deno task eval:models ranker-run` records Haiku 5.5 and Clef outputs, and
+`deno task eval:models ranker-report` rebuilds the reviewable HTML report with optional review
+labels. The source snapshot is an input to the ranker only; it is not a full simulation of
+production D1, blocklist, robots, title/Jaccard, or semantic-dedup filters. Review candidates in the
+standalone HTML report and export labels before calculating quality metrics.
 
 ## Story 5. Decide and prepare a model rollout
 

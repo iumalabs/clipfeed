@@ -14,14 +14,6 @@ interface Model {
 
 export const models: Model[] = [
   {
-    name: "Haiku 4.5",
-    id: "anthropic/claude-haiku-4.5",
-    protocol: "messages",
-    provider: "anthropic",
-    inputPrice: 1,
-    outputPrice: 5,
-  },
-  {
     name: "Haiku 5.5",
     id: "anthropic/claude-haiku-5.5",
     protocol: "messages",
