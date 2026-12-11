@@ -40,31 +40,43 @@ and [Unified Billing](https://developers.cloudflare.com/ai-gateway/features/unif
 
 ## Source-verification judge
 
-The current Llama judge, Clef Flash, and Clef were run on 15 development claims and 12 held-out
-claims from private D1 snapshots.
+The current Llama judge, Clef Flash, and Clef were run on 45 development claims and 30 held-out
+claims from private D1 snapshots. The expanded dataset contains 30 articles (5 pilot, 15
+development, 10 holdout) and 90 labeled claims. Article text and labels remain in ignored local
+artifacts; they are not committed to the repository.
 
 | Model                   | Development | Holdout |
 | ----------------------- | ----------: | ------: |
-| Llama 3.3 70B (current) |       14/15 |   11/12 |
-| Clef Flash              |       14/15 |   11/12 |
-| Clef                    |       15/15 |   11/12 |
+| Llama 3.3 70B (current) |       41/45 |   28/30 |
+| Clef Flash              |       44/45 |   29/30 |
+| Clef                    |       44/45 |   28/30 |
 
-The holdout set is too small to justify a production switch. Keep Llama as the production judge and
-run Clef in shadow mode while expanding the labeled set. Do not tune a confidence threshold from
-these 12 claims.
+The holdout set is still small and contains an ambiguous temporal-policy item, so it does not
+justify a production switch. Keep Llama as the production judge and run the Clef candidates offline
+or in shadow mode. On development, replaying Llama as a fallback at confidence thresholds from 0.5
+to 0.9 did not improve on direct Clef decisions; no confidence gate is recommended from this sample.
+
+The expanded holdout predictions were generated without gold verdicts or evidence in the model
+inputs. After inference, source adjudication changed the Roman telescope claim's gold label from
+`unsupported` to `contradicted`; the saved predictions were scored again against that corrected
+label, without rerunning inference. This post-run adjudication should be kept visible when
+interpreting the holdout score.
 
 All three models disagreed with one gold label about whether meeting GitHub's VIP qualification
 threshold guarantees an invitation. Their answers cited the article's FAQ about the previous
 eligibility criteria; the article says the new announcement does not specify whether its thresholds
-guarantee an invitation. Keep the claim labeled `unsupported` for now, and adjudicate the
-old-versus-new criteria distinction before using it in a later benchmark.
+guarantee an invitation. Keep the claim labeled `unsupported` and review this temporal distinction
+before treating it as a stable benchmark item. Clef also classified an exomoon-composition claim as
+contradicted where the source supports only `unsupported` because it describes a possibility without
+confirming composition.
 
 ## Next steps
 
 1. Check AI Gateway credits and OpenAI/Moonshot provider access, then rerun GPT-6 Luna and Kimi K3.1
    Pro on the same pilot snapshot.
-2. Expand the private labeled D1 dataset before making any model-selection decision. Keep the
-   holdout fixed and do not use it to tune prompts or thresholds.
+2. Adjudicate the two highlighted holdout items and collect another independently labeled holdout
+   sample before making a model-selection decision. Do not use holdout examples to tune prompts or
+   thresholds.
 3. Capture actual provider or Cloudflare billing for each route and compare it with the runner's
    token-based estimates.
 4. Revisit fallback and rollback only after a candidate clears the agreed quality and cost criteria.
