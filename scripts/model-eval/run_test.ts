@@ -56,10 +56,9 @@ Deno.test("summary eval uses the ClipFeed correction prompt and builds a safe HT
   assert(!html.includes(source));
 });
 
-Deno.test("six eval models use supported Cloudflare Gateway protocols and private payload logs", async () => {
-  const endpoints = ["messages", "messages", "responses", "run", "run", "chat/completions"];
+Deno.test("five eval models use supported Cloudflare Gateway protocols and private payload logs", async () => {
+  const endpoints = ["messages", "responses", "run", "run", "chat/completions"];
   const replies = [
-    { content: [{ type: "text", text: "result" }] },
     { content: [{ type: "text", text: "result" }] },
     { output: [{ content: [{ type: "output_text", text: "result" }] }] },
     { result: { response: "result", usage: { prompt_tokens: 10, completion_tokens: 20 } } },
