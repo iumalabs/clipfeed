@@ -5,6 +5,9 @@ import { renderFaithfulnessReport } from "./model-eval/faithfulness-report.ts";
 import { faithfulnessModels, runFaithfulnessEval } from "./model-eval/faithfulness-run.ts";
 import { readReviews, renderReport } from "./model-eval/report.ts";
 import { type EvalRun, type Language, runEval } from "./model-eval/run.ts";
+import { sampleRankerCandidates, validateRankerDataset } from "./model-eval/ranker-dataset.ts";
+import { renderRankerReport } from "./model-eval/ranker-report.ts";
+import { runRankerEval } from "./model-eval/ranker-run.ts";
 
 function options(args: string[], supported: string[]): Map<string, string> {
   const values = new Map<string, string>();
@@ -50,6 +53,50 @@ async function main(args: string[]): Promise<void> {
     const dataset = await sampleD1(access(), env("CLIPFEED_D1_ID"), size);
     await writePrivate(path, JSON.stringify(dataset, null, 2) + "\n");
     console.log(`Sample saved to ${path}`);
+    return;
+  }
+  if (command === "ranker-sample") {
+    const flags = options(rest, ["--out"]);
+    const path = flags.get("--out") ?? ".clipfeed-eval/ranker-dataset.json";
+    const dataset = validateRankerDataset(await sampleRankerCandidates());
+    await writePrivate(path, JSON.stringify(dataset, null, 2) + "\n");
+    console.log(
+      `Saved ${dataset.candidates.length} private pre-ranking candidates (${dataset.version}) to ${path}`,
+    );
+    return;
+  }
+  if (command === "ranker-run") {
+    const flags = options(rest, ["--dataset", "--out-dir"]);
+    const datasetPath = flags.get("--dataset") ?? ".clipfeed-eval/ranker-dataset.json";
+    const dataset = validateRankerDataset(
+      JSON.parse(await Deno.readTextFile(datasetPath)),
+    );
+    const gateway = { ...access(), gateway: env("CF_AI_GATEWAY_ID") };
+    const outDir = flags.get("--out-dir") ??
+      join(".clipfeed-eval", `ranker-${new Date().toISOString().replaceAll(":", "-")}`);
+    await Deno.mkdir(outDir, { recursive: true, mode: 0o700 });
+    const run = await runRankerEval(gateway, dataset);
+    await writePrivate(join(outDir, "report.json"), JSON.stringify(run, null, 2) + "\n");
+    const htmlPath = join(outDir, "report.html");
+    await writePrivate(htmlPath, renderRankerReport(run));
+    if (run.models.every((model) => model.error)) {
+      Deno.exitCode = 1;
+      console.error(`All ranker requests failed. Report saved to ${htmlPath}`);
+    } else {
+      console.log(`Ranker report saved to ${htmlPath}`);
+    }
+    return;
+  }
+  if (command === "ranker-report") {
+    const flags = options(rest, ["--input", "--reviews", "--out"]);
+    const input = flags.get("--input");
+    if (!input) throw new Error("Provide --input pointing to a private ranker report.json.");
+    const value = JSON.parse(await Deno.readTextFile(input));
+    const reviewPath = flags.get("--reviews");
+    const reviews = reviewPath ? JSON.parse(await Deno.readTextFile(reviewPath)) : undefined;
+    const path = flags.get("--out") ?? join(dirname(input), "report.review.html");
+    await writePrivate(path, renderRankerReport(value, reviews), true);
+    console.log(`Ranker report saved to ${path}`);
     return;
   }
   if (command === "run") {
@@ -173,6 +220,9 @@ async function main(args: string[]): Promise<void> {
   if (command === undefined || command === "--help") {
     console.log(
       "deno task eval:models sample [--size 5] [--out .clipfeed-eval/dataset.json]\n" +
+        "deno task eval:models ranker-sample [--out .clipfeed-eval/ranker-dataset.json]\n" +
+        "deno task eval:models ranker-run [--dataset path] [--out-dir directory]\n" +
+        "deno task eval:models ranker-report --input path/to/report.json [--reviews path] [--out path]\n" +
         "deno task eval:models run [--dataset path] [--out-dir directory] [--languages ru,en] [--split pilot] [--models id,id]\n" +
         "deno task eval:models report --input path/to/report.json [--reviews path] [--out path]\n" +
         "deno task eval:models faithfulness-run [--dataset path] [--split pilot] [--models id,id] [--out-dir directory]\n" +

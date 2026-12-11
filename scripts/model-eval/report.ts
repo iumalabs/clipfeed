@@ -115,7 +115,7 @@ export function renderReport(run: EvalRun, reviews = new Map<string, Review>()):
   const languages = [...new Set(run.cases.map((row) => row.language))];
   const sections = languages.map((language) => {
     const inLanguage = run.cases.filter((row) => row.language === language);
-    const baselineId = "anthropic/claude-haiku-4.5";
+    const baselineId = "anthropic/claude-haiku-5.5";
     const baseline = inLanguage.filter((row) => row.modelId === baselineId);
     const baselineAccepted = stats(baseline, reviews, factCounts).accepted;
     const rows = run.models.map((model) => {
@@ -132,7 +132,7 @@ export function renderReport(run: EvalRun, reviews = new Map<string, Review>()):
     }).join("");
     return `<h3>${
       language === "ru" ? "Russian summaries" : "English summaries"
-    }</h3><div class="scroll"><table><thead><tr><th>Model</th><th>Cases</th><th>First pass</th><th>Valid</th><th>Δ vs. Haiku 4.5</th><th>Failures</th><th>Manually reviewed</th><th>Facts</th><th>Fact errors</th><th>Median, s</th><th>Cost per valid summary</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    }</h3><div class="scroll"><table><thead><tr><th>Model</th><th>Cases</th><th>First pass</th><th>Valid</th><th>Δ vs. Haiku 5.5</th><th>Failures</th><th>Manually reviewed</th><th>Facts</th><th>Fact errors</th><th>Median, s</th><th>Cost per valid summary</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }).join("");
   const articles = run.dataset.articles.map((article, index) => {
     const cards = run.cases.filter((row) => row.articleId === article.id).map((row) => {

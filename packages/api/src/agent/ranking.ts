@@ -43,7 +43,7 @@ const RECENT_STORY_WINDOW_MS = 48 * 60 * 60 * 1000;
 const RANKED_LIST_MULTIPLIER = 2;
 const MAX_RANKED_ITEMS = 24;
 
-function maxRankedItems(pickCount: number): number {
+export function maxRankedItems(pickCount: number): number {
   return Math.min(pickCount * RANKED_LIST_MULTIPLIER, MAX_RANKED_ITEMS);
 }
 
@@ -99,12 +99,41 @@ export interface RankedItem {
   topic: string;
 }
 
+export interface RankPrompts {
+  system: string;
+  user: string;
+  maxItems: number;
+  topicVocabulary: string[];
+  selectionConfig: CurationSelectionConfig;
+}
+
+export function buildRankPrompts(
+  interests: string,
+  candidates: Candidate[],
+  sources: readonly SourceConfig[],
+  pickCount: number,
+): RankPrompts {
+  const curationConfig = loadCurationConfig(sources, pickCount);
+  const maxItems = maxRankedItems(pickCount);
+  return {
+    system: buildRankSystemPrompt(pickCount, maxItems, curationConfig.topicVocabulary),
+    user: buildRankUserMessage(interests, candidates),
+    maxItems,
+    topicVocabulary: curationConfig.topicVocabulary,
+    selectionConfig: {
+      topicQuotas: curationConfig.topicQuotas,
+      prioritySources: curationConfig.prioritySources,
+      preferredDomains: curationConfig.preferredDomains,
+    },
+  };
+}
+
 // Parses the labeled, over-length ranked list (Task 33 §4). Defensive like
 // the old parseRankedIds: fence-stripped, shape-validated, invalid/duplicate
 // ids dropped, an unrecognized topic falls back to "other" rather than
 // rejecting the whole item. `null` (not an empty array) signals "treat this
 // like a parse failure" — same retry-then-fallback contract as before.
-function parseRankedItems(
+export function parseRankedItems(
   raw: string,
   validIds: ReadonlySet<string>,
   topicVocabulary: readonly string[],
@@ -478,18 +507,21 @@ export async function rankCandidates(
     cfAigToken: env.CF_AIG_TOKEN,
     anthropicApiKey: env.ANTHROPIC_API_KEY,
   });
+  const prompts = buildRankPrompts(interests, candidates, sources, pickCount);
   const validIds = new Set(candidates.map((c) => c.id));
-  const curationConfig = loadCurationConfig(sources, pickCount);
-  const maxItems = maxRankedItems(pickCount);
-  const systemPrompt = buildRankSystemPrompt(pickCount, maxItems, curationConfig.topicVocabulary);
-  const userMessage = buildRankUserMessage(interests, candidates);
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const raw = await callLlm(mode, env, systemPrompt, userMessage, RANK_MAX_TOKENS);
-      const items = parseRankedItems(raw, validIds, curationConfig.topicVocabulary, maxItems);
+      const raw = await callLlm(mode, env, prompts.system, prompts.user, RANK_MAX_TOKENS);
+      const items = parseRankedItems(raw, validIds, prompts.topicVocabulary, prompts.maxItems);
       if (items) {
-        const composition = selectPicks(items, candidates, curationConfig, pickCount, recentTitles);
+        const composition = selectPicks(
+          items,
+          candidates,
+          prompts.selectionConfig,
+          pickCount,
+          recentTitles,
+        );
         return composition.picks;
       }
     } catch {
