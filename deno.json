@@ -9,6 +9,7 @@
     "telegram:setup": "deno run -A scripts/telegram-setup.ts",
     "deploy": "deno task build && deno run -A npm:wrangler deploy",
     "test": "deno test -A",
+    "eval:models": "deno run --allow-env=CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN,CLIPFEED_D1_ID,CF_AI_GATEWAY_ID --allow-net=api.cloudflare.com --allow-read --allow-write scripts/model-eval.ts",
     "test:cov": "rm -rf .coverage && deno test -A --coverage=.coverage",
     "coverage": "deno task test:cov && deno coverage .coverage --exclude='_test\\.(ts|tsx)$|/testing/|/vendor/|/scripts/'",
     "coverage:check": "deno task test:cov && deno coverage .coverage --exclude='_test\\.(ts|tsx)$|/testing/|/vendor/|/scripts/' --threshold=85",
