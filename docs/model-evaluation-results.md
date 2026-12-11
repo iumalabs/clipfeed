@@ -2,6 +2,20 @@
 
 Status: preliminary. No production model change is recommended from these small samples.
 
+## Model decisions
+
+| Role                | Decision                                                                                       | Evidence and next gate                                                                                                                                                                                                               |
+| ------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Summary generation  | Defer a production route change. Use Haiku 5.5 as the only Haiku reference in new evaluations. | The first pilot covered ten cases per model. Quality and token-based costs are preliminary; actual billed cost and agreed rollout thresholds are unavailable. Luna and Kimi could not be measured through the current Gateway setup. |
+| Source verification | Keep the current Llama judge.                                                                  | The 30-claim holdout is small, includes one post-run adjudication, and has an unresolved temporal-policy example. The recent D1 replay is agreement-only and is not live shadow traffic or gold-label accuracy.                      |
+| Article ranking     | Defer a model decision.                                                                        | Only one 99-candidate snapshot has been run and none of its candidates have human relevance/topic labels. Haiku 5.5 hit its output cap and used the existing fallback.                                                               |
+| Billing comparison  | Defer cost-based selection.                                                                    | The runner has token-based estimates, not invoice data. The current Wrangler OAuth session cannot read AI Gateway billing metadata.                                                                                                  |
+
+No replacement has been accepted, so no staged rollout or rollback was executed. Production
+configuration remains unchanged. The current `SUMMARY_MODEL` in `wrangler.toml` is still the legacy
+Haiku 4.5 route; Haiku 4.5 is excluded from all new evaluations. Do not roll a candidate out until
+the quality, actual-cost, and limited-share shadow criteria are agreed and met.
+
 The summary-generation table below records the initial pilot, which used Haiku 4.5 as the
 then-current production baseline. It is historical evidence only. New evaluation runs use Haiku 5.5
 as the Haiku reference and no longer include Haiku 4.5.

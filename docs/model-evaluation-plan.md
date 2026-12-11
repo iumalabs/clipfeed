@@ -187,6 +187,12 @@ standalone HTML report and export labels before calculating quality metrics.
 specific examples. For every accepted replacement, verify the normal path, fallback, and rollback.
 If a candidate is rejected, preserve the results and dataset for the next comparison.
 
+The current decision record defers production model changes for summary generation and article
+ranking, and keeps Llama as the source-verification judge. No candidate has cleared the quality and
+actual-cost gates, so staged rollout and rollback have not been exercised. See the decision table
+and evidence in [model evaluation results](model-evaluation-results.md#model-decisions). The current
+production model configuration is unchanged; new Haiku comparisons use Haiku 5.5 only.
+
 Work order: **1 → 2 → 3 and 4 → 5**. The first checkpoint is an HTML report in a browser for five D1
 articles, comparing the baseline with all five candidates, plus a list of errors to add to the
 labels.
