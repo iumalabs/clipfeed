@@ -55,10 +55,10 @@ function status(row: EvalCase): "passed" | "retried" | "invalid" | "error" {
 }
 
 const statusLabel = {
-  passed: "Готово",
-  retried: "Готово после повтора",
-  invalid: "Не прошло проверку",
-  error: "Ошибка запроса",
+  passed: "Passed",
+  retried: "Passed after retry",
+  invalid: "Validation failed",
+  error: "Request error",
 };
 
 function totalCost(row: EvalCase): number | null {
@@ -131,8 +131,8 @@ export function renderReport(run: EvalRun, reviews = new Map<string, Review>()):
       }</td><td>${usd(item.costPerAccepted)}</td></tr>`;
     }).join("");
     return `<h3>${
-      language === "ru" ? "Русские сводки" : "Английские сводки"
-    }</h3><div class="scroll"><table><thead><tr><th>Модель</th><th>Кейсы</th><th>С первой попытки</th><th>Валидные</th><th>Δ к Haiku 4.5</th><th>Сбои</th><th>Проверено вручную</th><th>Факты</th><th>Факт. ошибки</th><th>Медиана, с</th><th>На валидную сводку</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      language === "ru" ? "Russian summaries" : "English summaries"
+    }</h3><div class="scroll"><table><thead><tr><th>Model</th><th>Cases</th><th>First pass</th><th>Valid</th><th>Δ vs. Haiku 4.5</th><th>Failures</th><th>Manually reviewed</th><th>Facts</th><th>Fact errors</th><th>Median, s</th><th>Cost per valid summary</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }).join("");
   const articles = run.dataset.articles.map((article, index) => {
     const cards = run.cases.filter((row) => row.articleId === article.id).map((row) => {
@@ -147,18 +147,18 @@ export function renderReport(run: EvalRun, reviews = new Map<string, Review>()):
       const details = row.attempts.map((attempt, index) => {
         const tokens =
           attempt.reply && attempt.reply.inputTokens !== null && attempt.reply.outputTokens !== null
-            ? ` · ${attempt.reply.inputTokens} / ${attempt.reply.outputTokens} токенов`
+            ? ` · ${attempt.reply.inputTokens} / ${attempt.reply.outputTokens} tokens`
             : "";
-        return `<details><summary>Попытка ${index + 1} · ${
+        return `<details><summary>Attempt ${index + 1} · ${
           (attempt.elapsedMs / 1000).toFixed(1)
-        } с${tokens}</summary>${
+        } s${tokens}</summary>${
           attempt.reply?.returnedModel ? `<p>${escape(attempt.reply.returnedModel)}</p>` : ""
         }${attempt.error ? `<p>${escape(attempt.error)}</p>` : ""}${
           attempt.violations?.map((v) => `<p>${escape(v)}</p>`).join("") ?? ""
         }${attempt.reply?.text ? `<pre>${escape(attempt.reply.text)}</pre>` : ""}</details>`;
       }).join("");
       const assessment = review
-        ? `<p>Факты: ${review.coveredFactIndices.length}/${article.requiredFacts.length}${
+        ? `<p>Facts: ${review.coveredFactIndices.length}/${article.requiredFacts.length}${
           review.errors.length ? ` · ${review.errors.map(escape).join(" · ")}` : ""
         }</p>`
         : "";
@@ -172,13 +172,13 @@ export function renderReport(run: EvalRun, reviews = new Map<string, Review>()):
       } · ${usd(totalCost(row))}</p>${output}${assessment}${details}</section>`;
     }).join("");
     return `<article id="article-${index + 1}"><h2>${escape(article.title)}</h2><p class="muted">${
-      escape(article.source ?? "Источник не указан")
+      escape(article.source ?? "Source not specified")
     } · ${escape(article.id)} · ${
       escape(article.split)
-    }</p><details><summary>Исходный текст и эталонные факты</summary>${
+    }</p><details><summary>Source text and reference facts</summary>${
       article.requiredFacts.length
         ? `<ol>${article.requiredFacts.map((fact) => `<li>${escape(fact)}</li>`).join("")}</ol>`
-        : "<p>Эталонные факты пока не размечены.</p>"
+        : "<p>Reference facts have not been labeled yet.</p>"
     }<pre>${escape(article.text)}</pre></details><div class="cards">${cards}</div></article>`;
   }).join("");
   const modelOptions = run.models.map((model) =>
@@ -196,20 +196,20 @@ export function renderReport(run: EvalRun, reviews = new Map<string, Review>()):
     }</li>`
   ).join("");
   return `<!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>ClipFeed · Сравнение моделей</title><style>
+<title>ClipFeed · Model comparison</title><style>
 :root{color-scheme:light dark;--border:color-mix(in srgb,CanvasText 20%,Canvas);--muted:color-mix(in srgb,CanvasText 68%,Canvas)}
 body{margin:0;background:Canvas;color:CanvasText;font:1rem/1.55 system-ui,sans-serif}main{max-width:82rem;margin:auto;padding:clamp(1rem,4vw,3.5rem)}h1,h2,h3,h4{line-height:1.2}h1{font-size:clamp(2rem,5vw,3.5rem);margin:.1em 0}.muted,small{color:var(--muted)}nav{margin:1.5rem 0}nav a{margin-right:1rem}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;text-align:left}th,td{padding:.65rem;border-bottom:1px solid var(--border);white-space:nowrap}article{border-top:1px solid var(--border);padding:1.4rem 0}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:1rem;margin-top:1rem}.card{min-width:0;padding:1rem;border:1px solid var(--border);border-radius:.65rem}.card h3{margin:0}.status{font-weight:600}details{margin:.6rem 0}summary{cursor:pointer;font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;max-height:28rem;overflow:auto;padding:.8rem;background:color-mix(in srgb,CanvasText 6%,Canvas)}form{display:flex;flex-wrap:wrap;gap:1rem;margin:1rem 0}label{display:grid;gap:.2rem}select{font:inherit;padding:.35rem}[hidden]{display:none!important}
-</style></head><body><main><header><h1>Сравнение моделей ClipFeed</h1><p class="muted">${
+</style></head><body><main><header><h1>ClipFeed model comparison</h1><p class="muted">${
     escape(run.dataset.version)
-  } · ${run.dataset.articles.length} статей · ${escape(run.createdAt)}</p></header>
-<nav aria-label="Разделы отчёта"><a href="#comparison">Сравнение</a><a href="#cases">Статьи</a><a href="#run">Параметры</a></nav>
-<section id="comparison"><h2>Результаты по моделям</h2>${sections}<p class="muted">Стоимость расчётная по стандартным тарифам и токенам всех попыток. Прочерк означает, что данных для расчёта недостаточно.</p></section>
-<section id="cases"><h2>Разбор по статьям</h2><details><summary>Список статей</summary><ol>${articleLinks}</ol></details><form id="filters"><label>Модель<select name="model"><option value="">Все</option>${modelOptions}</select></label><label>Язык<select name="language"><option value="">Все</option><option value="ru">RU</option><option value="en">EN</option></select></label><label>Результат<select name="status"><option value="">Все</option>${resultOptions}</select></label></form><p id="empty" hidden>Нет кейсов с такими фильтрами.</p>${articles}</section>
-<section id="run"><h2>Параметры прогона</h2><dl><dt>Хеш промптов</dt><dd>${
+  } · ${run.dataset.articles.length} articles · ${escape(run.createdAt)}</p></header>
+<nav aria-label="Report sections"><a href="#comparison">Comparison</a><a href="#cases">Articles</a><a href="#run">Run details</a></nav>
+<section id="comparison"><h2>Results by model</h2>${sections}<p class="muted">Cost is estimated from standard rates and tokens across all attempts. A dash means there is not enough data to calculate it.</p></section>
+<section id="cases"><h2>Article review</h2><details><summary>Article list</summary><ol>${articleLinks}</ol></details><form id="filters"><label>Model<select name="model"><option value="">All</option>${modelOptions}</select></label><label>Language<select name="language"><option value="">All</option><option value="ru">RU</option><option value="en">EN</option></select></label><label>Result<select name="status"><option value="">All</option>${resultOptions}</select></label></form><p id="empty" hidden>No cases match these filters.</p>${articles}</section>
+<section id="run"><h2>Run details</h2><dl><dt>Prompt hash</dt><dd>${
     escape(run.promptSha256)
-  }</dd><dt>Максимум токенов на попытку</dt><dd>${run.tokenBudget}</dd><dt>Общий лимит входа</dt><dd>${run.maxInputChars} символов · применён к ${run.inputCapAppliedTo} статьям</dd></dl><h3>Маршруты моделей</h3><ul>${requestParameters}</ul></section>
+  }</dd><dt>Maximum tokens per attempt</dt><dd>${run.tokenBudget}</dd><dt>Total input limit</dt><dd>${run.maxInputChars} characters · applied to ${run.inputCapAppliedTo} articles</dd></dl><h3>Model routes</h3><ul>${requestParameters}</ul></section>
 </main><script>
 const form=document.querySelector('#filters');form.addEventListener('submit',event=>event.preventDefault());form.addEventListener('change',()=>{const state=new FormData(form);let visible=0;for(const article of document.querySelectorAll('article')){let matches=0;for(const card of article.querySelectorAll('[data-case]')){card.hidden=['model','language','status'].some(key=>state.get(key)&&state.get(key)!==card.dataset[key]);if(!card.hidden)matches++;}article.hidden=matches===0;visible+=matches;}document.querySelector('#empty').hidden=visible>0;});
 </script></body></html>`;

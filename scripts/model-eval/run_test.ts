@@ -52,7 +52,7 @@ Deno.test("summary eval uses the ClipFeed correction prompt and builds a safe HT
   assertStringIncludes(html, "Fixture &lt;article&gt;");
   assertStringIncludes(html, "&lt;bad claim&gt;");
   assertStringIncludes(html, "$0.0200");
-  assertStringIncludes(html, "Готово после повтора");
+  assertStringIncludes(html, "Passed after retry");
   assert(!html.includes(source));
 });
 
