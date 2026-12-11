@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   check:
-    runs-on: [self-hosted, general]
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -33,7 +33,7 @@ jobs:
 
   deploy:
     needs: check
-    runs-on: [self-hosted, deploy]
+    runs-on: ubuntu-latest
     # A fork's repo has no Cloudflare secrets configured — every step below
     # is individually gated on this so the job finishes green (steps show as
     # skipped) instead of red. Job-level `if:` can't read this same job's own
