@@ -94,8 +94,8 @@ export function selectSample(candidates: Candidate[], size: number): string[] {
   const priorities: Array<(row: Candidate) => boolean> = [
     (row) => row.chars <= 2_000,
     (row) => row.chars >= 12_000,
+    (row) => row.lang_original !== "en",
     (row) => row.lang_original === "en",
-    (row) => row.lang_original === "ru",
     (row) => row.archived === 1 || ["weak", "fail"].includes(row.faithfulness_verdict ?? ""),
   ];
   const picked = new Set<string>();
@@ -138,7 +138,7 @@ export async function sampleD1(
 
   const candidates = await query<Candidate>(
     `SELECT id, source, lang_original, length(full_text) AS chars, archived, faithfulness_verdict
-     FROM articles WHERE length(trim(full_text)) >= 300 ORDER BY added_at DESC, id LIMIT 400`,
+     FROM articles WHERE length(trim(full_text)) >= 300 ORDER BY added_at DESC, id LIMIT 4000`,
     [],
   );
   const ids = selectSample(candidates, size);

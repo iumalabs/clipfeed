@@ -21,9 +21,12 @@ Run evaluations outside the publishing queue. Search and embeddings are outside 
   [Article schema](../migrations/0001_init.sql) ·
   [Faithfulness schema](../migrations/0004_add_faithfulness.sql) · [D1 binding](../wrangler.toml)
 - Start with five articles to validate the runner, then build a set of about 30 from varied sources.
-  Include short news, long technical articles, Russian and English sources, and examples involving
-  numbers, units, dates, and important qualifications. If D1 contains saved text for disputed
-  verdicts or archived articles, include some of those cases.
+  Include short news, long technical articles, and examples involving numbers, units, dates, and
+  important qualifications. The current D1 inventory has 3,367 usable English articles and five
+  usable non-English articles across Spanish, Chinese, Dutch, and German, with no Russian articles.
+  Include the available non-English examples and record this language imbalance when interpreting
+  results. If D1 contains saved text for disputed verdicts or archived articles, include some of
+  those cases.
 - Label 2–4 required facts and 2–3 claims per article for the judge, using `supported`,
   `unsupported`, or `contradicted`. Record source evidence for supported and contradicted claims.
   Reserve about 20 articles for development and 10 for final evaluation. Keep articles about the
@@ -111,11 +114,15 @@ parsing, metric calculation, and report generation. Standard CI commands do not 
   needed, `@cf/cloudflare/clef`. Compare all three verdict classes and separately check evidence
   sufficiency where the current pipeline requires it. Jev through AI Gateway can be added as another
   decision-model baseline.
-- For the labeled pilot, run
-  `deno task eval:models faithfulness-report --input .clipfeed-eval/clef-faithfulness/responses.json`.
-  The command saves `faithfulness-report.html` beside the input, with gold evidence, model answers,
-  Clef confidence, per-class metrics, latency, and disagreements. The report can be opened locally;
-  source text and model responses remain in the Git-ignored private directory.
+- Run the labeled pilot with
+  `deno task eval:models faithfulness-run --dataset .clipfeed-eval/pilot.json --split pilot --out-dir .clipfeed-eval/clef-faithfulness`.
+  The runner compares the current judge, `@cf/cloudflare/clef-flash`, and `@cf/cloudflare/clef`
+  through AI Gateway and writes `responses.json` plus `faithfulness-report.html`. Rebuild the report
+  with
+  `deno task eval:models faithfulness-report --input
+  .clipfeed-eval/clef-faithfulness/responses.json`.
+  The HTML includes gold evidence, model answers, Clef confidence, per-class metrics, latency, and
+  disagreements. Source text and model responses remain in the Git-ignored private directory.
 - Separately count missed contradictions, false rejections of correct claims, and the share of cases
   that would need escalation to the current judge when a candidate is uncertain. Choose a threshold
   on the development set, then evaluate it once on the holdout. Measure latency and cost, including
