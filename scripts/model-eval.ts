@@ -1,6 +1,7 @@
 import { dirname, join } from "node:path";
 import { type CloudflareAccess, object, readDataset, sampleD1 } from "./model-eval/dataset.ts";
 import { models, requestModel } from "./model-eval/providers.ts";
+import { renderFaithfulnessReport } from "./model-eval/faithfulness-report.ts";
 import { readReviews, renderReport } from "./model-eval/report.ts";
 import { type EvalRun, type Language, runEval } from "./model-eval/run.ts";
 
@@ -27,9 +28,13 @@ function access(): CloudflareAccess {
   return { account: env("CLOUDFLARE_ACCOUNT_ID"), token: env("CLOUDFLARE_API_TOKEN") };
 }
 
-async function writePrivate(path: string, content: string): Promise<void> {
+async function writePrivate(
+  path: string,
+  content: string,
+  overwrite = false,
+): Promise<void> {
   await Deno.mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  await Deno.writeTextFile(path, content, { createNew: true, mode: 0o600 });
+  await Deno.writeTextFile(path, content, { createNew: !overwrite, mode: 0o600 });
 }
 
 async function main(args: string[]): Promise<void> {
@@ -109,11 +114,24 @@ async function main(args: string[]): Promise<void> {
     console.log(`Report saved to ${path}`);
     return;
   }
+  if (command === "faithfulness-report") {
+    const flags = options(rest, ["--input", "--out"]);
+    const input = flags.get("--input");
+    if (!input) {
+      throw new Error("Provide --input pointing to a private faithfulness responses.json.");
+    }
+    const value = JSON.parse(await Deno.readTextFile(input));
+    const path = flags.get("--out") ?? join(dirname(input), "faithfulness-report.html");
+    await writePrivate(path, renderFaithfulnessReport(value), true);
+    console.log(`Faithfulness report saved to ${path}`);
+    return;
+  }
   if (command === undefined || command === "--help") {
     console.log(
       "deno task eval:models sample [--size 5] [--out .clipfeed-eval/dataset.json]\n" +
         "deno task eval:models run [--dataset path] [--out-dir directory] [--languages ru,en] [--split pilot] [--models id,id]\n" +
-        "deno task eval:models report --input path/to/report.json [--reviews path] [--out path]",
+        "deno task eval:models report --input path/to/report.json [--reviews path] [--out path]\n" +
+        "deno task eval:models faithfulness-report --input path/to/responses.json [--out path]",
     );
     return;
   }
