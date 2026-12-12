@@ -1,14 +1,14 @@
 import {
   aggregateFaithfulnessVerdict,
   buildFaithfulnessClaims,
+  parseJudgeResponse,
 } from "../../packages/api/src/pipeline/faithfulness.ts";
 import type {
   FaithfulnessClaimResult,
-  FaithfulnessJson,
   FaithfulnessVerdict,
   SummaryJson,
 } from "../../packages/shared/src/types.ts";
-import { cloudflareUrl, object } from "./dataset.ts";
+import { cloudflareUrl, object, sha256 } from "./dataset.ts";
 import type { FaithfulnessAccess } from "./faithfulness-run.ts";
 
 type Verdict = "supported" | "unsupported" | "contradicted";
@@ -45,6 +45,7 @@ export interface FaithfulnessShadowDataset {
   sampledAt: string;
   windowDays: number;
   source: "cloudflare-d1-production-replay";
+  alignment?: "unrepaired-complete-claims";
   articles: ShadowArticle[];
 }
 
@@ -87,13 +88,14 @@ interface D1Article extends D1Candidate {
   full_text: string;
   summary_json: string;
   faithfulness_json: string;
+  faithfulness_enforced_at: string | null;
 }
 
-function parseJson(value: string, label: string): unknown {
+function parseJson(value: string): unknown {
   try {
     return JSON.parse(value);
   } catch {
-    throw new Error(`D1 returned invalid ${label} JSON.`);
+    return null;
   }
 }
 
@@ -103,10 +105,6 @@ function isVerdict(value: unknown): value is Verdict {
 
 function isGateVerdict(value: unknown): value is GateVerdict {
   return value === "pass" || value === "weak" || value === "fail";
-}
-
-function gateVerdict(claims: FaithfulnessClaimResult[]): GateVerdict {
-  return aggregateFaithfulnessVerdict(claims);
 }
 
 function selectRecentCandidates(candidates: D1Candidate[], size: number): D1Candidate[] {
@@ -172,6 +170,8 @@ export async function sampleFaithfulnessShadow(
        AND CASE WHEN json_valid(faithfulness_json)
          THEN json_type(faithfulness_json, '$.claims') = 'array' ELSE 0 END
        AND faithfulness_checked_at IS NOT NULL
+       AND faithfulness_enforced_at IS NULL
+       AND faithfulness_verdict IN ('pass', 'weak', 'fail')
        AND added_at >= datetime('now', '-' || ? || ' days')
      ORDER BY added_at DESC, id
      LIMIT 4000`,
@@ -183,7 +183,7 @@ export async function sampleFaithfulnessShadow(
   }
   const rows = await query<D1Article>(
     `SELECT id, title, url, source, added_at, lang_original, status,
-            full_text, summary_json, faithfulness_json, faithfulness_verdict
+            full_text, summary_json, faithfulness_json, faithfulness_verdict, faithfulness_enforced_at
      FROM articles
      WHERE id IN (${selected.map(() => "?").join(", ")})`,
     selected.map((row) => row.id),
@@ -193,34 +193,29 @@ export async function sampleFaithfulnessShadow(
   for (const selectedRow of selected) {
     const row = rowsById.get(selectedRow.id);
     if (!row) throw new Error("A selected D1 article changed before its text was read.");
-    const summary = parseJson(row.summary_json, "summary") as SummaryJson;
+    // Remediation can remove bullets while leaving the original judge indices in D1.
+    if (row.faithfulness_enforced_at !== null || !isGateVerdict(row.faithfulness_verdict)) continue;
+    const summary = object(parseJson(row.summary_json));
     if (
-      !summary || typeof summary !== "object" || typeof summary.tldr_ru !== "string" ||
-      !Array.isArray(summary.bullets_ru) || !Array.isArray(summary.body_ru)
+      typeof summary.tldr_ru !== "string" || !Array.isArray(summary.bullets_ru) ||
+      !Array.isArray(summary.body_ru) ||
+      ![summary.tldr_ru, ...summary.bullets_ru, ...summary.body_ru].every((item) =>
+        typeof item === "string" && item.trim().length > 0
+      )
     ) continue;
-    const stored = parseJson(row.faithfulness_json, "faithfulness") as FaithfulnessJson;
-    if (!stored || typeof stored !== "object" || !("claims" in stored)) continue;
-    const originalClaims = buildFaithfulnessClaims(summary);
-    const storedClaims = new Map<number, FaithfulnessClaimResult>();
-    for (const claim of stored.claims) {
-      if (
-        Number.isInteger(claim.i) && isVerdict(claim.verdict) &&
-        (claim.verdict === "unsupported" || typeof claim.evidence === "string")
-      ) {
-        storedClaims.set(claim.i, {
-          i: claim.i,
-          verdict: claim.verdict,
-          evidence: typeof claim.evidence === "string" ? claim.evidence : "",
-        });
-      }
-    }
-    const claims: ShadowClaim[] = [];
-    for (const claim of originalClaims) {
-      const production = storedClaims.get(claim.i);
-      if (!production) continue;
-      claims.push({ i: claim.i, text: claim.text, production, predictions: {} });
-    }
-    if (!claims.length) continue;
+    const originalClaims = buildFaithfulnessClaims(summary as unknown as SummaryJson);
+    const stored = parseJudgeResponse(row.faithfulness_json);
+    if (
+      !stored || stored.claims.length !== originalClaims.length ||
+      aggregateFaithfulnessVerdict(stored.claims) !== row.faithfulness_verdict
+    ) continue;
+    const byIndex = new Map(stored.claims.map((claim) => [claim.i, claim]));
+    if (!originalClaims.every(({ i }) => byIndex.has(i))) continue;
+    const claims: ShadowClaim[] = originalClaims.map((claim) => ({
+      ...claim,
+      production: byIndex.get(claim.i)!,
+      predictions: {},
+    }));
     articles.push({
       id: row.id,
       title: row.title,
@@ -229,9 +224,7 @@ export async function sampleFaithfulnessShadow(
       addedAt: row.added_at,
       originalLanguage: row.lang_original,
       status: row.status,
-      productionGate: isGateVerdict(row.faithfulness_verdict)
-        ? row.faithfulness_verdict
-        : gateVerdict(claims.map((claim) => claim.production)),
+      productionGate: row.faithfulness_verdict,
       text: row.full_text,
       textSha256: await sha256(row.full_text),
       claims,
@@ -253,6 +246,7 @@ export async function sampleFaithfulnessShadow(
     sampledAt,
     windowDays,
     source: "cloudflare-d1-production-replay",
+    alignment: "unrepaired-complete-claims",
     articles,
   };
 }
@@ -369,9 +363,4 @@ export async function runFaithfulnessShadow(
     models: shadowModels.map(({ id, name }) => ({ id, name })),
     results,
   };
-}
-
-export async function sha256(value: string): Promise<string> {
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
