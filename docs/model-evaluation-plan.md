@@ -187,11 +187,10 @@ standalone HTML report and export labels before calculating quality metrics.
 specific examples. For every accepted replacement, verify the normal path, fallback, and rollback.
 If a candidate is rejected, preserve the results and dataset for the next comparison.
 
-The current decision record defers production model changes for summary generation and article
-ranking, and keeps Llama as the source-verification judge. No candidate has cleared the quality and
-actual-cost gates, so staged rollout and rollback have not been exercised. See the decision table
-and evidence in [model evaluation results](model-evaluation-results.md#model-decisions). The current
-production model configuration is unchanged; new Haiku comparisons use Haiku 5.5 only.
+The decision record defers replacing the default summary and ranking models and keeps Llama as the
+source-verification judge. The limited Luna canary gathers production evidence for the remaining
+quality and cost gates. New Haiku comparisons use Haiku 5.5. See the decision table and evidence in
+[model evaluation results](model-evaluation-results.md#model-decisions).
 
 ### Recent summary replay
 
@@ -218,12 +217,16 @@ trial must preserve the publishing route and record the candidate's success, ret
 
 ### Luna production canary
 
-Set `SUMMARY_CANARY_GATEWAY_ID` to a gateway in the Worker's account with payload logging disabled.
-Start with `SUMMARY_CANARY_PERCENT = "5"` in the deployed configuration. The allowed range is 0–10
-percent of article IDs. Only new agent articles on their first queue delivery are eligible. The zero
-default keeps the canary dormant. Routes use the
-[AI binding](https://developers.cloudflare.com/ai-gateway/usage/worker-binding-methods/) and the
-configured gateway's billing credentials.
+The upstream GitHub production deploy sets `SUMMARY_CANARY_PERCENT = "5"` and uses the `default`
+Gateway. Only new agent articles on their first queue delivery are eligible. Enrollment uses a
+stable hash of the article ID. `SUMMARY_CANARY_UNTIL` ends enrollment at 15:30 UTC on December
+19, 2026. An unset, invalid, or expired cutoff selects the control route, as does a share of zero.
+The allowed share is 0–10 percent. `wrangler.toml` defaults to zero for local deployments and forks.
+
+Luna and Haiku both use the configured Gateway through the Worker AI binding with
+`collectLog: false`. For Unified Billing requests, Gateway logs retain operational metadata and cost
+while omitting request and response bodies. See
+[Cloudflare AI Gateway Logging](https://developers.cloudflare.com/ai-gateway/observability/logging/).
 
 Luna gets one initial call and one correction or truncation retry. If it still fails, the first
 Haiku 5.5 call uses the existing summary budget reservation. Luna calls and the optional second
@@ -237,9 +240,10 @@ event records `canaryRunId` for the resulting article. Compare validation failur
 latency, and material errors with the control route. Sum Gateway costs across all attempts for each
 valid article, then reconcile with
 [Unified Billing usage history](https://developers.cloudflare.com/api/ai-gateway/billing/methods/usage-history/).
-Set `SUMMARY_CANARY_PERCENT = "0"` and redeploy to roll back routing for future queue deliveries.
-Roll back if both trial models fail on an eligible article or newly observed material errors make
-the route unsuitable for publication.
+Set `SUMMARY_CANARY_PERCENT` to `0` in the upstream deploy command and redeploy to stop enrollment
+before the cutoff. Roll back if both trial models fail on an eligible article or newly observed
+material errors make the route unsuitable for publication. Use the reviewed production examples and
+attempt metrics to build an HTML report before making a rollout decision.
 
 Work order: **1 → 2 → 3 and 4 → 5**. The first checkpoint is an HTML report in a browser for five D1
 articles, comparing the baseline with all five candidates, plus a list of errors to add to the

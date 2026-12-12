@@ -78,4 +78,8 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.107.0"
-          command: deploy
+          # Keep the trial scoped to the upstream production deployment.
+          command: >-
+            deploy ${{ github.repository == 'iumalabs/clipfeed' &&
+            '--var SUMMARY_CANARY_PERCENT:5 SUMMARY_CANARY_GATEWAY_ID:default SUMMARY_CANARY_UNTIL:2026-12-19T15:30:00Z'
+            || '' }}

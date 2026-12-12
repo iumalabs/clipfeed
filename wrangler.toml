@@ -15,10 +15,11 @@ preview_urls = true
 
 [vars]
 SUMMARY_MODEL = "claude-haiku-4-5-20251001"
-# Opt-in Luna trial for new agent articles. Use a Gateway with payload logging disabled.
-# Choose 0–10 percent. Zero rolls all new articles back to their original summary route.
+# Opt-in Luna trial for new agent articles. The upstream deploy workflow sets the trial values.
+# Choose 0–10 percent and set a UTC cutoff. Zero or an expired cutoff disables enrollment.
 SUMMARY_CANARY_PERCENT = "0"
 SUMMARY_CANARY_GATEWAY_ID = ""
+SUMMARY_CANARY_UNTIL = ""
 DAILY_SUMMARY_LIMIT = 80
 WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 TURNSTILE_SITE_KEY = "0x4AAAAAAD5FSIrh2Xu_PuNh"

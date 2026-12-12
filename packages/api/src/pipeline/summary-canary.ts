@@ -17,13 +17,19 @@ const HAIKU = "anthropic/claude-haiku-5.5";
 const ROUTE_DEADLINE_MS = 60_000;
 
 export function summaryCanaryGateway(
-  settings: Pick<Env, "SUMMARY_CANARY_PERCENT" | "SUMMARY_CANARY_GATEWAY_ID">,
+  settings: Pick<
+    Env,
+    "SUMMARY_CANARY_PERCENT" | "SUMMARY_CANARY_GATEWAY_ID" | "SUMMARY_CANARY_UNTIL"
+  >,
   input: { id: string; addedVia: string; processingAttempt?: number },
+  now = new Date(),
 ): string | null {
   const gateway = settings.SUMMARY_CANARY_GATEWAY_ID?.trim();
   const percent = Number(settings.SUMMARY_CANARY_PERCENT ?? "0");
+  const until = Date.parse(settings.SUMMARY_CANARY_UNTIL ?? "");
   if (
     !gateway || !Number.isInteger(percent) || percent < 1 || percent > 10 ||
+    !Number.isFinite(until) || now.getTime() >= until ||
     input.addedVia !== "agent" || input.processingAttempt !== 1
   ) return null;
 
@@ -102,6 +108,7 @@ export async function summarizeCanaryArticle(
             gateway: {
               id: gatewayId,
               skipCache: true,
+              collectLog: false,
               metadata: { trial: "clipfeed-summary-canary", run: runId, role, attempt },
             },
           }),
