@@ -90,6 +90,22 @@ confirming composition.
 
 ## Recent D1 shadow replay
 
+A follow-up replay excluded records marked as remediated and required a complete one-to-one match
+between saved summary claim indices and stored judge decisions. It also checked that the stored
+article verdict agreed with those decisions. All 40 inference calls completed on 20 articles and 154
+claims. The sample contained 19 production passes, one weak decision, and no failures.
+
+| Shadow model | Claim agreement with stored Llama | Article verdict differences | Mean latency |
+| ------------ | --------------------------------: | --------------------------: | -----------: |
+| Clef Flash   |                           150/154 |                        0/20 |       0.65 s |
+| Clef         |                           138/154 |                        3/20 |       0.95 s |
+
+The aligned replay measures agreement on stored summaries. A live parallel run and human
+adjudication of disagreements are still pending for #115. The first replay below did not check claim
+alignment and its figures are retained for the historical record.
+
+### First replay
+
 On December 12, 2026, Clef Flash and Clef were run against ten recent Cloudflare D1 articles. The
 runner read each saved summary, source text, and stored production Llama decisions, then sent the
 same summary claims and up to 24,000 source characters to each Clef model through the `clipfeed` AI

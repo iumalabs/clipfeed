@@ -104,12 +104,15 @@ export function renderFaithfulnessShadowReport(raw: unknown): string {
   }).join("");
 
   const claimCount = articles.reduce((sum, article) => sum + article.claims.length, 0);
+  const alignment = run.dataset.alignment === "unrepaired-complete-claims"
+    ? "<p>Replay eligibility requires a complete stored verdict for every saved claim and excludes articles marked as remediated.</p>"
+    : "<p><strong>Historical replay:</strong> This dataset predates the claim alignment checks. Treat the metrics as unverified and collect a new sample for comparisons.</p>";
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'"><title>ClipFeed · Faithfulness shadow replay</title><style>' +
     ":root{color-scheme:light dark;font:15px/1.5 system-ui,sans-serif;--line:#d8dee8;--muted:#627084}body{margin:0;background:#f4f6f9;color:#18212f}main{max-width:1200px;margin:auto;padding:24px}h1,h2{line-height:1.2}.muted,small{color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.card,article{background:white;border:1px solid var(--line);border-radius:12px;padding:16px;margin:18px 0}.big{font-size:19px;font-weight:700}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse}th,td{padding:10px;border-bottom:1px solid #e1e5ec;text-align:left;vertical-align:top}td p{margin:.35em 0}td small{display:block}.mismatch{background:#fff0e5;color:#8a3412}.pill{display:inline-block;background:#eaf0fa;padding:2px 8px;border-radius:999px;margin:2px;font-size:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:32rem;overflow:auto;padding:1rem;background:#f1f3f6}details{margin-top:12px}summary{cursor:pointer;font-weight:600}@media(prefers-color-scheme:dark){body{background:#101720;color:#e6ebf2}.card,article{background:#192330;border-color:#324052}th,td{border-color:#324052}.muted,small{color:#a8b4c5}.mismatch{background:#442a1c;color:#ffbc91}pre{background:#101720}.pill{background:#233248}}" +
     '</style></head><body><main><header><h1>Faithfulness shadow replay</h1><p class="muted">Dataset ' +
     escape(run.dataset.version) + " · sampled " + escape(run.dataset.sampledAt) + " · " +
     articles.length + " recent D1 articles · " + claimCount +
     ' claims</p><p><strong>Scope:</strong> Clef ran against recent production summaries and source text. The stored Llama decisions are a comparison baseline, not human gold labels. This replay did not write to D1, trigger remediation, archive articles, or publish content. Review every disagreement before considering a production change.</p></header><section class="cards">' +
-    stats + "</section><section><h2>Article and claim details</h2>" + articleHtml +
+    stats + "</section>" + alignment + "<section><h2>Article and claim details</h2>" + articleHtml +
     "</section></main></body></html>";
 }
