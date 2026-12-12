@@ -22,6 +22,9 @@ SUMMARY_CANARY_GATEWAY_ID = ""
 SUMMARY_CANARY_UNTIL = ""
 DAILY_SUMMARY_LIMIT = 80
 WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+# Article ranking has its own model settings for each provider route.
+RANK_MODEL = "claude-haiku-4-5-20251001"
+RANK_WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 TURNSTILE_SITE_KEY = "0x4AAAAAAD5FSIrh2Xu_PuNh"
 PUBLIC_BASE_URL = "https://clipfeed.iuma.dev"
 # Shown as a GitHub icon link in the header and the footer's license link

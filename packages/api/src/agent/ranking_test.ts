@@ -572,17 +572,53 @@ Deno.test("rankCandidates: does not touch env.CACHE (no daily budget consumption
   }
 });
 
-Deno.test("rankCandidates: works in workers-ai mode too (all three modes supported)", async () => {
+Deno.test("rankCandidates: gateway and direct routes use the configured ranker model", async () => {
+  const originalFetch = globalThis.fetch;
+  const requests: { url: string; model: string }[] = [];
+  globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
+    requests.push({ url: String(input), model: JSON.parse(String(init?.body)).model });
+    return Promise.resolve(labeledResponse(["a"]));
+  }) as typeof fetch;
+  try {
+    const candidates = [makeCandidate({ id: "a" })];
+    const overrides = { SUMMARY_MODEL: "summary", RANK_MODEL: " ranker " };
+    const gateway = "https://gateway.example.com/anthropic";
+    for (
+      const env of [
+        makeEnv({ ...overrides, AI_GATEWAY_URL: gateway }),
+        makeEnv(overrides),
+        makeEnv({ ...overrides, RANK_MODEL: " " }),
+      ]
+    ) {
+      assertEquals(await rankCandidates(env, "interests", candidates), ["a"]);
+    }
+    assertEquals(requests, [
+      { url: `${gateway}/v1/messages`, model: "ranker" },
+      { url: "https://api.anthropic.com/v1/messages", model: "ranker" },
+      { url: "https://api.anthropic.com/v1/messages", model: "summary" },
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+Deno.test("rankCandidates: native Workers AI uses its ranker model or inherits the summary model", async () => {
+  const models: string[] = [];
   const env = makeEnv({
     ANTHROPIC_API_KEY: undefined,
+    RANK_WORKERS_AI_MODEL: " workers-ranker ",
     AI: {
-      run(): Promise<unknown> {
+      run(model): Promise<unknown> {
+        models.push(model);
         return Promise.resolve({ response: JSON.stringify([{ i: "a", topic: "other" }]) });
       },
     },
   });
-  const picks = await rankCandidates(env, "interests", [makeCandidate({ id: "a" })]);
-  assertEquals(picks, ["a"]);
+  const candidates = [makeCandidate({ id: "a" })];
+  assertEquals(await rankCandidates(env, "interests", candidates), ["a"]);
+  env.RANK_WORKERS_AI_MODEL = undefined;
+  assertEquals(await rankCandidates(env, "interests", candidates), ["a"]);
+  assertEquals(models, ["workers-ranker", env.WORKERS_AI_MODEL]);
 });
 
 // --- rankCandidates: the rendered prompt states N, the hard rules, and the ---

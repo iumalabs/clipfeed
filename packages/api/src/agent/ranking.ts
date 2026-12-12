@@ -1,6 +1,6 @@
 import "../env.d.ts";
 import type { Candidate, SourceConfig } from "./agent-types.ts";
-import { callLlm, stripJsonFences } from "../pipeline/summarize.ts";
+import { callRankingLlm, stripJsonFences } from "../pipeline/summarize.ts";
 import { selectProviderMode } from "../pipeline/pipeline.ts";
 import { findRecentTitles } from "../articles/db.ts";
 import { titleSimilarity } from "../lib/title-similarity.ts";
@@ -512,7 +512,7 @@ export async function rankCandidates(
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const raw = await callLlm(mode, env, prompts.system, prompts.user, RANK_MAX_TOKENS);
+      const raw = await callRankingLlm(mode, env, prompts.system, prompts.user, RANK_MAX_TOKENS);
       const items = parseRankedItems(raw, validIds, prompts.topicVocabulary, prompts.maxItems);
       if (items) {
         const composition = selectPicks(

@@ -165,6 +165,8 @@ declare global {
     AI: Ai;
     SUMMARY_MODEL: string;
     WORKERS_AI_MODEL: string;
+    RANK_MODEL?: string;
+    RANK_WORKERS_AI_MODEL?: string;
     DAILY_SUMMARY_LIMIT: number;
     // Stale-pending sweeper (see sweepStalePending in db.ts): a 'pending' row
     // whose processing_started_at is older than this many minutes is lazily
