@@ -21,6 +21,49 @@ as the Haiku reference and no longer include Haiku 4.5.
 
 ## Summary generation
 
+### GPT-6 Luna vs. DeepSeek V4.1 Flash
+
+This December 12, 2026 UTC comparison used six recent, ready, non-archived D1 articles and the same
+strict Russian summary prompt for both models. One sampled entry was replaced before inference
+because its saved text was unrelated navigation. All six source articles were in English; one
+exceeded the 24,000-character input cap. We fixed three reference facts per article before
+inference, using only the text available to the models and the article title.
+
+Both routes used the Workers AI binding through AI Gateway with payload collection disabled. The
+model IDs were `openai/gpt-6-luna` (Responses) and `@cf/deepseek-ai/deepseek-v4.1-flash-1017`
+(Workers AI chat). Both used low reasoning effort, an output budget of 4,096 tokens, a 60-second
+request deadline, and at most one corrective retry after a validation failure. This is an offline
+comparison; the production canary uses a different token budget and retry policy.
+
+Cost estimates use reported tokens at the uncached
+[GPT-6 Luna](https://developers.cloudflare.com/ai/models/openai/gpt-6-luna/) and
+[Workers AI DeepSeek](https://developers.cloudflare.com/workers-ai/models/deepseek-v4.1-flash-1017/)
+rates. They include failed validation attempts and exclude account-level discounts and allowances.
+
+| Model               | First-pass valid | Valid with retry | Requests | Median case latency | Estimated cost per valid summary |
+| ------------------- | ---------------: | ---------------: | -------: | ------------------: | -------------------------------: |
+| GPT-6 Luna          |              5/6 |              5/6 |        7 |              5.45 s |                         $0.00114 |
+| DeepSeek V4.1 Flash |              1/6 |              6/6 |       11 |             42.60 s |                         $0.00951 |
+
+Every request completed. Luna's remaining failure had too many body paragraphs on the first attempt
+and omitted the bullets on retry. DeepSeek's first attempts had four missing-field errors and one
+too-short bullet; the corrective retry passed on all five. Gateway showed all seven Luna requests
+with payload logging disabled and a total cost of $0.00524 ($0.00105 per valid summary). DeepSeek
+request costs were unavailable in those logs, so its cost is a token estimate only.
+
+One assistant reviewed all 11 valid outputs with model names masked. On the five paired articles,
+both models covered all 15 reference facts; Luna made no material factual errors and DeepSeek made
+two. DeepSeek also produced the only valid summary for the sixth article, covering two of its three
+reference facts with one material error. The main differences were unsupported attribution or
+causality and overstating what the source demonstrated.
+
+Luna remains the preferred summary candidate for this configuration: it passed more often without
+retry, took about one-eighth the median time, and cost about one-eighth as much per valid response
+at catalog rates. DeepSeek recovered every format failure but required five retries and performed
+worse in the paired factual review. The sample is small and reviewed by one assistant, so this does
+not establish a production switch or fallback decision. The standalone HTML and raw data remain in
+private evaluation artifacts.
+
 ### Canary smoke verification
 
 The canary was exercised from an isolated local Worker using the remote AI binding and a synthetic
