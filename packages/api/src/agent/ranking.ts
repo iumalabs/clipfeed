@@ -35,6 +35,10 @@ const MIN_TOPIC_DIVERSITY = 3;
 export const STORY_SIMILARITY_THRESHOLD = 0.5;
 const RECENT_STORY_WINDOW_MS = 48 * 60 * 60 * 1000;
 
+export function loadRankingRecentTitles(db: D1Database, now: Date): Promise<string[]> {
+  return findRecentTitles(db, new Date(now.getTime() - RECENT_STORY_WINDOW_MS).toISOString());
+}
+
 // Task 33 §4: the model is asked to rank (and label with a topic) more
 // items than will actually be picked — 2x the daily pick count, capped at
 // 24 — so the deterministic selection step below (priority sources, then
@@ -498,10 +502,7 @@ export async function rankCandidates(
   if (candidates.length === 0) return [];
 
   const pickCount = parseAgentDailyPicks(env.AGENT_DAILY_PICKS);
-  const recentTitles = await findRecentTitles(
-    env.DB,
-    new Date(now.getTime() - RECENT_STORY_WINDOW_MS).toISOString(),
-  );
+  const recentTitles = await loadRankingRecentTitles(env.DB, now);
   const mode = selectProviderMode({
     aiGatewayUrl: env.AI_GATEWAY_URL,
     cfAigToken: env.CF_AIG_TOKEN,

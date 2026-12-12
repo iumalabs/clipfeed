@@ -14,10 +14,13 @@ import {
   embedText,
   queryRelatedEmbeddings,
   type RelatedMatch,
+  resolveEmbeddingModel,
 } from "../search/embeddings.ts";
 import { resolveDomainPrecedence } from "./domain-block.ts";
 import { hostname } from "../lib/url-host.ts";
-import { honorCrawlDelay, robotsAllowsUrl } from "../pipeline/robots.ts";
+import { honorCrawlDelay, isRobotsRespectEnabled, robotsAllowsUrl } from "../pipeline/robots.ts";
+import { loadBlocklistConfig } from "./curation.ts";
+import { listAutoBlocks } from "./autoblock.ts";
 
 const POOL_CAP = 160;
 const WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -124,7 +127,7 @@ function isPaywalledTitle(title: string): boolean {
   return PAYWALL_TITLE_MARKERS.some((marker) => title.startsWith(marker));
 }
 
-async function isThinHost(cache: KVNamespace, url: string): Promise<boolean> {
+async function isThinHost(cache: Pick<KVNamespace, "get">, url: string): Promise<boolean> {
   const host = hostname(url);
   if (host === null) return false;
   if (THIN_HOST_DENYLIST.has(host)) return true;
@@ -356,7 +359,7 @@ async function applySemanticDedup(
 // survivors per run.
 export async function buildCandidatePool(
   db: D1Database,
-  cache: KVNamespace,
+  cache: Pick<KVNamespace, "get" | "put">,
   candidates: Candidate[],
   now: Date = new Date(),
   semantic?: SemanticDedupConfig,
@@ -508,4 +511,42 @@ export async function buildCandidatePool(
     blockedDropped,
     robotsDropped,
   };
+}
+
+export type CandidatePoolEnv =
+  & Pick<
+    Env,
+    | "DB"
+    | "AI"
+    | "VECTORS"
+    | "EMBEDDING_MODEL"
+    | "SEMANTIC_DEDUP_MAX_CANDIDATES"
+    | "SEMANTIC_DEDUP_THRESHOLD"
+    | "ROBOTS_RESPECT"
+  >
+  & { CACHE: Pick<KVNamespace, "get" | "put" | "list"> };
+
+// Shared by the daily agent and local evaluation capture, before either ranks the pool.
+export async function buildConfiguredCandidatePool(
+  env: CandidatePoolEnv,
+  candidates: Candidate[],
+  now?: Date,
+): Promise<BuildCandidatePoolResult> {
+  const { blockedDomains } = loadBlocklistConfig();
+  const autoBlocks = await listAutoBlocks(env.CACHE);
+  return await buildCandidatePool(
+    env.DB,
+    env.CACHE,
+    candidates,
+    now,
+    {
+      ai: env.AI,
+      vectors: env.VECTORS,
+      model: resolveEmbeddingModel(env.EMBEDDING_MODEL),
+      maxCandidates: parseSemanticDedupMaxCandidates(env.SEMANTIC_DEDUP_MAX_CANDIDATES),
+      threshold: parseSemanticDedupThreshold(env.SEMANTIC_DEDUP_THRESHOLD),
+    },
+    { blockedDomains, autoBlockedDomains: new Set(autoBlocks.map(({ domain }) => domain)) },
+    isRobotsRespectEnabled(env.ROBOTS_RESPECT),
+  );
 }

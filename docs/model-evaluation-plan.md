@@ -157,14 +157,54 @@ rebuild the HTML from saved responses with `deno task eval:models faithfulness-s
 lists side by side and explains disagreements. The results support a decision on whether a separate
 Clef classification call is worthwhile.
 
-The first private snapshot contains 99 fresh feed and Hacker News candidates. Its Haiku 5.5 and Clef
-outputs are recorded in the results document. Capture at least two more independent snapshots before
-making a model-selection decision. `deno task eval:ranker:sample` creates a local candidate
-snapshot, `deno task eval:models ranker-run` records Haiku 5.5 and Clef outputs, and
-`deno task eval:models ranker-report` rebuilds the reviewable HTML report with optional review
-labels. The source snapshot is an input to the ranker only; it is not a full simulation of
-production D1, blocklist, robots, title/Jaccard, or semantic-dedup filters. Review candidates in the
-standalone HTML report and export labels before calculating quality metrics.
+The first private snapshot contains 99 fresh feed and Hacker News candidates. The
+`eval:ranker:sample` task can still generate this feed-only data. It does not run the production
+filters. For #116, collect at least two more candidate pools from non-overlapping 24-hour windows
+and check for URL or story overlap before comparing results.
+
+#### Capture a production-filtered pool
+
+Use a local Wrangler session. In a private `.clipfeed-eval/ranker.wrangler.toml`, set
+`main = "../scripts/model-eval/ranker-capture-worker.ts"`, an isolated Worker name, the project's
+compatibility date, and the production ranking and filter `[vars]`: `INTEREST_TOPICS`,
+`AGENT_DAILY_PICKS`, `ROBOTS_RESPECT`, `EMBEDDING_MODEL`, `SEMANTIC_DEDUP_MAX_CANDIDATES` and
+`SEMANTIC_DEDUP_THRESHOLD` as configured. Copy the `DB` and `CACHE` bindings for the target
+deployment and mark them `remote = true`. If it uses semantic dedup, also include its `AI` and
+`VECTORS` bindings and mark Vectorize `remote = true`. Authenticate Wrangler for those bindings. Use
+the same source, manual blocklist and curation files as the deployment.
+
+```sh
+deno run -A npm:wrangler dev --config .clipfeed-eval/ranker.wrangler.toml --ip 127.0.0.1
+```
+
+```sh
+umask 077
+curl --fail --silent --show-error --request POST http://127.0.0.1:8787/capture \
+  --output .clipfeed-eval/pool-a.json
+```
+
+Stop the local Worker after capture. It reads D1 and KV, discards robots-cache writes, and can call
+Workers AI and Vectorize for semantic dedup. It neither ranks nor publishes articles. Keep the
+snapshot private: it contains the unselected candidates and recent titles used in story dedup.
+
+#### Review and compare
+
+```sh
+deno task eval:models ranker-review --dataset .clipfeed-eval/pool-a.json \
+  --out .clipfeed-eval/pool-a-review.html
+deno task eval:models ranker-run --dataset .clipfeed-eval/pool-a.json \
+  --out-dir .clipfeed-eval/ranker-pool-a
+deno task eval:models ranker-report --input .clipfeed-eval/ranker-pool-a/report.json \
+  --reviews .clipfeed-eval/pool-a-reviews.json
+```
+
+Open the blind review page, label all candidates and save its JSON export as `pool-a-reviews.json`
+before opening the comparison report. `ranker-run` also generates a blind review page beside the
+private results. The comparison separates successful Haiku 5.5 selections from the deterministic
+fallback on the same pool. Haiku starts at the production cap of 400 output tokens; a truncated
+response gets one evaluation-only retry at 1,200. The comparison records the actual request count
+for every route and reports latency, estimated cost, and selection differences per snapshot. Clef
+decisions marked `skip` count toward response completeness and are excluded from the ranked list.
 
 ## Story 5. Decide and prepare a model rollout
 

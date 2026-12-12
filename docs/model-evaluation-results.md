@@ -225,19 +225,22 @@ Haiku 5.5 used the production ranking prompt and fallback path. Clef decisions u
 downstream source/topic/diversity selection rules. This snapshot does not include the production D1,
 blocklist, robots, title/Jaccard, or semantic-dedup filters.
 
-| Ranker              | Selected | Attempts | Latency | Input tokens | Estimated cost |
-| ------------------- | -------: | -------: | ------: | -----------: | -------------: |
-| Haiku 5.5 reference |       15 |        2 |  6.17 s |       23,890 |       $0.00279 |
-| Clef 2              |       14 |        1 |  3.62 s |       38,206 |       $0.00917 |
-| Clef                |       15 |        1 |  6.59 s |       38,206 |       $0.00917 |
-| Clef Flash          |       14 |        1 |  3.46 s |       38,206 |       $0.00145 |
+| Route                  | Selected | Requests | Latency | Input tokens | Estimated cost |
+| ---------------------- | -------: | -------: | ------: | -----------: | -------------: |
+| Haiku 5.5 reference    |        0 |        2 |  6.17 s |       23,890 |       $0.00279 |
+| Deterministic fallback |       15 |        0 |     n/a |            0 |              0 |
+| Clef 2                 |       14 |        5 |  3.62 s |       38,206 |       $0.00917 |
+| Clef                   |       15 |        5 |  6.59 s |       38,206 |       $0.00917 |
+| Clef Flash             |       14 |        5 |  3.46 s |       38,206 |       $0.00145 |
 
 Haiku 5.5 hit the production 400-token output limit on both attempts, so the existing fallback
-selected 15 candidates. Clef 2 and Clef Flash returned 14 picks; Clef returned 15. Clef cost uses
-the catalog input-token price and excludes output pricing; Haiku cost is estimated from reported
-usage. These estimates are not invoices. No relevance/topic labels have been reviewed, so this run
-does not measure precision, recall, or topic agreement. It is one snapshot, not enough for a model
-decision; collect at least two more snapshots and label this one in the HTML report first.
+selected 15 candidates. Each Clef route sent five requests (99 candidates in batches of up to 20);
+the pilot JSON reported one attempt per model. Clef cost uses the catalog input-token price and
+excludes output pricing; Haiku cost is estimated from reported usage. These estimates are not
+invoices. No relevance/topic labels have been reviewed, so this run does not measure precision,
+recall, or topic agreement. It is one snapshot, not enough for a model decision; collect at least
+two more snapshots with production filters. Label the new snapshots blind before opening the
+comparison reports.
 
 The private snapshot and outputs are ignored by Git. Rebuild the standalone HTML with:
 

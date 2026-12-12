@@ -50,7 +50,10 @@ export async function recordThinHostFailure(cache: KVNamespace, url: string): Pr
 // never by manual/extension/telegram add paths, which is what makes
 // "manual adds are never blocked by this list" true: this function only
 // gets called from code that filters agent candidates in the first place.
-export async function isLearnedThinHost(cache: KVNamespace, host: string): Promise<boolean> {
+export async function isLearnedThinHost(
+  cache: Pick<KVNamespace, "get">,
+  host: string,
+): Promise<boolean> {
   const current = Number(await cache.get(thinHostKey(host))) || 0;
   return current >= THIN_HOST_LEARN_THRESHOLD;
 }
