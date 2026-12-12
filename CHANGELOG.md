@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.3.0](https://github.com/iumalabs/clipfeed/compare/v1.2.1...v1.3.0) (2026-12-12)
+
+
+### Features
+
+* **eval:** add Clef faithfulness report ([c05db1a](https://github.com/iumalabs/clipfeed/commit/c05db1ae3026379f3c496e889b6f7849fa291bf9))
+* **eval:** add Clef faithfulness report ([b4526f9](https://github.com/iumalabs/clipfeed/commit/b4526f9833716e4e737d4962517e793269dad156))
+* **eval:** add faithfulness shadow replay ([06eb23b](https://github.com/iumalabs/clipfeed/commit/06eb23b3d9acaced1c303669569b7314618a55d9))
+* **eval:** compare Clef with article ranker ([d03d2c5](https://github.com/iumalabs/clipfeed/commit/d03d2c5ccc82063b691cdb60a7e1385b48458fd9))
+* **eval:** complete the summary model pilot ([35f0f3c](https://github.com/iumalabs/clipfeed/commit/35f0f3cc0cd75eccfa6ffdad15a743229587fa92))
+* **eval:** complete the summary model pilot ([083b8be](https://github.com/iumalabs/clipfeed/commit/083b8bed30515c6d49313d4d938f3d28a42b57c9))
+* **eval:** replay Luna on recent D1 articles ([76261ed](https://github.com/iumalabs/clipfeed/commit/76261edf5a4334549602ebf54113a6cc45602584))
+* **eval:** replay Luna on recent D1 articles ([820feb8](https://github.com/iumalabs/clipfeed/commit/820feb8d25892337b8df95aa7eedb4dc4e2d6fe5))
+* **ranking:** configure ranker models independently ([7cb5090](https://github.com/iumalabs/clipfeed/commit/7cb5090aa9aa0203d5fdfe698ddd8ea90442989b))
+* **ranking:** configure ranker models independently ([4720420](https://github.com/iumalabs/clipfeed/commit/4720420aeaa701393852dc54954ddd49f26ef97a))
+* **summaries:** add an opt-in Luna canary with Haiku fallback ([e32c472](https://github.com/iumalabs/clipfeed/commit/e32c472c60958e18f48be95cae39224d8b6e794d))
+* **summaries:** add opt-in Luna canary with Haiku fallback ([56c96e1](https://github.com/iumalabs/clipfeed/commit/56c96e1ce8c9f450ba2c0b17419e3b5b61adc422))
+* **summaries:** enable a time-limited Luna canary ([311e621](https://github.com/iumalabs/clipfeed/commit/311e6216d73de86041d00f5b65bf971ec2e61eb3))
+* **summaries:** enable a time-limited Luna canary ([6e86627](https://github.com/iumalabs/clipfeed/commit/6e86627cf7fde6dc8e84985f419aa5789ad6afcc))
+
+
+### Bug Fixes
+
+* **eval:** align stored faithfulness claims in shadow replay ([14510e2](https://github.com/iumalabs/clipfeed/commit/14510e262771af2d7ef55cb2d00620bb3feaa058))
+* **eval:** align stored faithfulness claims in shadow replay ([5d6da64](https://github.com/iumalabs/clipfeed/commit/5d6da6476cc59d56dbb82254059e50050fd1f437))
+* **eval:** disable adaptive thinking for the Haiku ranker ([b75fba8](https://github.com/iumalabs/clipfeed/commit/b75fba879b15386036b3f96322402a968c3fca05)), closes [#116](https://github.com/iumalabs/clipfeed/issues/116)
+* **eval:** make ranker comparisons reviewable ([28014bb](https://github.com/iumalabs/clipfeed/commit/28014bb3db649a44dac09f9a3b5161d7480b6421))
+* **eval:** make ranker comparisons reviewable ([8460e68](https://github.com/iumalabs/clipfeed/commit/8460e68f9a566c3596c3b934c61ae0da0ebb2dcf)), closes [#116](https://github.com/iumalabs/clipfeed/issues/116)
+
 ## [1.2.1](https://github.com/iumalabs/clipfeed/compare/v1.2.0...v1.2.1) (2026-08-14)
 
 
