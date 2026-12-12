@@ -52,6 +52,7 @@ declare global {
         gateway: {
           id: string;
           skipCache?: boolean;
+          collectLog?: boolean;
           metadata?: Record<string, string | number | boolean>;
         };
       },
@@ -196,6 +197,7 @@ declare global {
     CF_AIG_TOKEN?: string;
     SUMMARY_CANARY_GATEWAY_ID?: string;
     SUMMARY_CANARY_PERCENT?: string;
+    SUMMARY_CANARY_UNTIL?: string;
     // Owner-tunable summary length: total body characters (all paragraphs,
     // per language) to aim for. [vars] string (like AGENT_HOUR_UTC below),
     // parsed defensively by summarize.ts's parseSummaryBodyTargetChars — a

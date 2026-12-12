@@ -1,6 +1,7 @@
 # Model Evaluation Results
 
-Status: preliminary. No production model change is recommended from these small samples.
+Status: preliminary. These samples support a limited Luna canary. A decision on the default model
+requires production quality and cost data.
 
 ## Model decisions
 
@@ -11,10 +12,8 @@ Status: preliminary. No production model change is recommended from these small 
 | Article ranking     | Defer a model decision.                                                    | Only one 99-candidate snapshot has been run and none of its candidates have human relevance/topic labels. Haiku 5.5 hit its output cap and used the existing fallback.                                               |
 | Billing comparison  | Defer cost-based selection.                                                | The runner has token-based estimates, not invoice data. The current Wrangler OAuth session cannot read AI Gateway billing metadata.                                                                                  |
 
-No replacement has been accepted, so no staged rollout or rollback was executed. Production
-configuration remains unchanged. The current `SUMMARY_MODEL` in `wrangler.toml` is still the legacy
-Haiku 4.5 route; Haiku 4.5 is excluded from all new evaluations. Do not roll a candidate out until
-the quality, actual-cost, and limited-share shadow criteria are agreed and met.
+The limited production canary is the next evaluation gate. The control route is the legacy Haiku 4.5
+model configured by `SUMMARY_MODEL` in `wrangler.toml`. New offline comparisons use Haiku 5.5.
 
 The summary-generation table below records the initial pilot, which used Haiku 4.5 as the
 then-current production baseline. It is historical evidence only. New evaluation runs use Haiku 5.5
@@ -34,6 +33,12 @@ fallback calls in this smoke. The synthetic Luna failure did not send a billable
 account usage history returned HTTP 403 under the current Wrangler session. The Gateway log costs
 and the smoke timings only describe the synthetic run. Live canary traffic and reconciliation with
 account usage are tracked in #135.
+
+The production configuration uses the `default` Gateway. A synthetic Worker smoke test with
+`collectLog: false` produced a valid summary on the first Luna call. After a simulated Luna
+transport failure, Haiku 5.5 also produced a valid summary on its first call. The two Gateway
+entries retained the trial marker and reported costs of $0.00034385 and $0.00068340 respectively.
+Both entries reported `collect_log_payload: false` and returned no request or response bodies.
 
 ### Recent D1 replay
 

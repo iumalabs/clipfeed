@@ -15,22 +15,41 @@ const lunaReply = {
 const haikuReply = { stop_reason: "end_turn", content: [{ type: "text", text: validText }] };
 
 Deno.test("summary canary selection requires a configured share and first agent queue delivery", () => {
-  const settings = { SUMMARY_CANARY_PERCENT: "10", SUMMARY_CANARY_GATEWAY_ID: "test" };
+  const now = new Date("2026-12-12T00:00:00Z");
+  const settings = {
+    SUMMARY_CANARY_PERCENT: "10",
+    SUMMARY_CANARY_GATEWAY_ID: "test",
+    SUMMARY_CANARY_UNTIL: "2026-12-19T00:00:00Z",
+  };
   const articles = Array.from({ length: 100 }, (_, i) => ({
     id: String(i),
     addedVia: "agent",
     processingAttempt: 1,
   }));
-  const enrolled = articles.find((item) => summaryCanaryGateway(settings, item) === "test")!;
-  assertEquals(summaryCanaryGateway(settings, enrolled), "test");
-  assertEquals(summaryCanaryGateway({ ...settings, SUMMARY_CANARY_PERCENT: "0" }, enrolled), null);
-  assertEquals(summaryCanaryGateway({ ...settings, SUMMARY_CANARY_PERCENT: "11" }, enrolled), null);
+  const enrolled = articles.find((item) => summaryCanaryGateway(settings, item, now) === "test")!;
+  assertEquals(summaryCanaryGateway(settings, enrolled, now), "test");
   assertEquals(
-    summaryCanaryGateway({ ...settings, SUMMARY_CANARY_GATEWAY_ID: "" }, enrolled),
+    summaryCanaryGateway({ ...settings, SUMMARY_CANARY_PERCENT: "0" }, enrolled, now),
     null,
   );
-  assertEquals(summaryCanaryGateway(settings, { ...enrolled, addedVia: "manual" }), null);
-  assertEquals(summaryCanaryGateway(settings, { ...enrolled, processingAttempt: 2 }), null);
+  assertEquals(
+    summaryCanaryGateway({ ...settings, SUMMARY_CANARY_PERCENT: "11" }, enrolled, now),
+    null,
+  );
+  assertEquals(
+    summaryCanaryGateway({ ...settings, SUMMARY_CANARY_GATEWAY_ID: "" }, enrolled, now),
+    null,
+  );
+  assertEquals(
+    summaryCanaryGateway({ ...settings, SUMMARY_CANARY_UNTIL: "" }, enrolled, now),
+    null,
+  );
+  assertEquals(
+    summaryCanaryGateway(settings, enrolled, new Date(settings.SUMMARY_CANARY_UNTIL)),
+    null,
+  );
+  assertEquals(summaryCanaryGateway(settings, { ...enrolled, addedVia: "manual" }, now), null);
+  assertEquals(summaryCanaryGateway(settings, { ...enrolled, processingAttempt: 2 }, now), null);
 });
 
 Deno.test("valid Luna output uses Responses and completes without calling the fallback", async () => {
@@ -42,6 +61,7 @@ Deno.test("valid Luna output uses Responses and completes without calling the fa
         calls.push(model);
         assertEquals(options?.gateway.metadata?.trial, "clipfeed-summary-canary");
         assertEquals(options?.gateway.skipCache, true);
+        assertEquals(options?.gateway.collectLog, false);
         assertEquals((payload as { store: boolean }).store, false);
         return Promise.resolve(lunaReply);
       },
