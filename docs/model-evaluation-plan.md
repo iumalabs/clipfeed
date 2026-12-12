@@ -193,6 +193,29 @@ actual-cost gates, so staged rollout and rollback have not been exercised. See t
 and evidence in [model evaluation results](model-evaluation-results.md#model-decisions). The current
 production model configuration is unchanged; new Haiku comparisons use Haiku 5.5 only.
 
+### Recent summary replay
+
+Sample recent ready D1 articles, exclude previously evaluated article IDs, and review the saved text
+before adding reference facts. If extraction saved navigation or other unrelated text, replace the
+entry and record the exclusion before running inference. Run the same snapshot through Luna and
+Haiku 5.5 with the default strict Russian prompt, production input cap, initial token budget, and
+request timeout. Each model can retry once for validation. The command compares the proposed routes
+on saved production inputs outside the publishing queue.
+
+```sh
+deno task eval:models sample --size 6 --recent-days 7 \
+  --exclude .clipfeed-eval/pilot.json,.clipfeed-eval/summary-holdout-luna-v1.json \
+  --out .clipfeed-eval/summary-replay-sample.json
+deno task eval:models summary-replay --dataset .clipfeed-eval/summary-replay-sample.json \
+  --out-dir .clipfeed-eval/summary-replay
+deno task eval:models report --input .clipfeed-eval/summary-replay/report.json \
+  --reviews .clipfeed-eval/summary-replay/reviews.json
+```
+
+Keep the snapshot, source text, replies and reviews in the ignored evaluation directory. Treat
+usage-based costs as estimates and check actual Gateway usage during any live trial. A live shadow
+trial must preserve the publishing route and record the candidate's success, retry rate and quality.
+
 Work order: **1 → 2 → 3 and 4 → 5**. The first checkpoint is an HTML report in a browser for five D1
 articles, comparing the baseline with all five candidates, plus a list of errors to add to the
 labels.

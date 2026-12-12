@@ -21,7 +21,8 @@ export function combineReportRuns(base: EvalRun, reruns: EvalRun[]): EvalRun {
   for (const run of reruns) {
     if (
       run.promptSha256 !== base.promptSha256 || run.tokenBudget !== base.tokenBudget ||
-      run.maxInputChars !== base.maxInputChars ||
+      run.maxInputChars !== base.maxInputChars || run.mode !== base.mode ||
+      run.requestTimeoutMs !== base.requestTimeoutMs ||
       JSON.stringify(run.dataset) !== JSON.stringify(base.dataset)
     ) {
       throw new Error("Reruns must use the same dataset snapshot and prompt settings.");
@@ -238,6 +239,11 @@ export function renderReport(run: EvalRun, reviews = new Map<string, Review>()):
       escape(run.modelRunDates?.[model.id] ?? run.createdAt)
     }${model.options ? ` · ${escape(JSON.stringify(model.options))}` : ""}</li>`
   ).join("");
+  const replayScope = run.mode === "recent-summary-replay"
+    ? `<p>Read-only replay of recent D1 articles added since ${
+      escape(run.dataset.recentSince ?? "the recorded sample cutoff")
+    }. Both models use the strict Russian summary profile and the same validation retry.</p>`
+    : "";
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
@@ -246,13 +252,15 @@ export function renderReport(run: EvalRun, reviews = new Map<string, Review>()):
 body{margin:0;background:Canvas;color:CanvasText;font:1rem/1.55 system-ui,sans-serif}main{max-width:82rem;margin:auto;padding:clamp(1rem,4vw,3.5rem)}h1,h2,h3,h4{line-height:1.2}h1{font-size:clamp(2rem,5vw,3.5rem);margin:.1em 0}.muted,small{color:var(--muted)}nav{margin:1.5rem 0}nav a{margin-right:1rem}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;text-align:left}th,td{padding:.65rem;border-bottom:1px solid var(--border);white-space:nowrap}article{border-top:1px solid var(--border);padding:1.4rem 0}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:1rem;margin-top:1rem}.card{min-width:0;padding:1rem;border:1px solid var(--border);border-radius:.65rem}.card h3{margin:0}.status{font-weight:600}details{margin:.6rem 0}summary{cursor:pointer;font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;max-height:28rem;overflow:auto;padding:.8rem;background:color-mix(in srgb,CanvasText 6%,Canvas)}form{display:flex;flex-wrap:wrap;gap:1rem;margin:1rem 0}label{display:grid;gap:.2rem}select{font:inherit;padding:.35rem}[hidden]{display:none!important}
 </style></head><body><main><header><h1>ClipFeed model comparison</h1><p class="muted">${
     escape(run.dataset.version)
-  } · ${run.dataset.articles.length} articles · ${escape(run.createdAt)}</p></header>
+  } · ${run.dataset.articles.length} articles · ${escape(run.createdAt)}</p>${replayScope}</header>
 <nav aria-label="Report sections"><a href="#comparison">Comparison</a><a href="#cases">Articles</a><a href="#run">Run details</a></nav>
 <section id="comparison"><h2>Results by model</h2>${sections}<p class="muted">Fact coverage and factual errors are measured only on reviewed summaries. Cost is estimated from standard rates and tokens across all attempts. A dash indicates unavailable data.</p></section>
 <section id="cases"><h2>Article review</h2><details><summary>Article list</summary><ol>${articleLinks}</ol></details><form id="filters"><label>Model<select name="model"><option value="">All</option>${modelOptions}</select></label><label>Language<select name="language"><option value="">All</option><option value="ru">RU</option><option value="en">EN</option></select></label><label>Result<select name="status"><option value="">All</option>${resultOptions}</select></label></form><p id="empty" hidden>No cases match these filters.</p>${articles}</section>
 <section id="run"><h2>Run details</h2><dl><dt>Prompt hash</dt><dd>${
     escape(run.promptSha256)
-  }</dd><dt>Maximum tokens per attempt</dt><dd>${run.tokenBudget}</dd><dt>Total input limit</dt><dd>${run.maxInputChars} characters · applied to ${run.inputCapAppliedTo} articles</dd></dl><h3>Model routes</h3><ul>${requestParameters}</ul></section>
+  }</dd><dt>Maximum tokens per attempt</dt><dd>${run.tokenBudget}</dd><dt>Total input limit</dt><dd>${run.maxInputChars} characters · applied to ${run.inputCapAppliedTo} articles</dd>${
+    run.requestTimeoutMs ? `<dt>Request timeout</dt><dd>${run.requestTimeoutMs / 1000} s</dd>` : ""
+  }</dl><h3>Model routes</h3><ul>${requestParameters}</ul></section>
 </main><script>
 const form=document.querySelector('#filters');form.addEventListener('submit',event=>event.preventDefault());form.addEventListener('change',()=>{const state=new FormData(form);let visible=0;for(const article of document.querySelectorAll('article')){let matches=0;for(const card of article.querySelectorAll('[data-case]')){card.hidden=['model','language','status'].some(key=>state.get(key)&&state.get(key)!==card.dataset[key]);if(!card.hidden)matches++;}article.hidden=matches===0;visible+=matches;}document.querySelector('#empty').hidden=visible>0;});
 </script></body></html>`;

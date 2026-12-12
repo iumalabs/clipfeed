@@ -9,7 +9,7 @@ export interface ExtractedArticle {
   publishedAt: string | null;
 }
 
-const MAX_TEXT_CHARS = 30_000;
+export const MAX_TEXT_CHARS = 30_000;
 
 // linkedom/Readability cost scales with total DOM node count, not just byte
 // size — pages heavy in <script>/<svg>/<template> noise (seen in practice on

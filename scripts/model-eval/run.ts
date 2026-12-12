@@ -1,3 +1,4 @@
+import { MAX_TEXT_CHARS } from "../../packages/api/src/pipeline/extract.ts";
 import {
   buildEnglishSystemPrompt,
   buildEnglishUserMessage,
@@ -7,6 +8,7 @@ import {
   DEFAULT_STRICT_SPEC,
   parseEnglishJsonWithDiagnostics,
   parseSummaryJsonWithDiagnostics,
+  SUMMARIZE_CALL_TIMEOUT_MS,
   validateEnglishFields,
   validateSummary,
 } from "../../packages/api/src/pipeline/summarize.ts";
@@ -44,7 +46,13 @@ export interface EvalRun {
   models: Model[];
   cases: EvalCase[];
   modelRunDates?: Record<string, string>;
+  mode?: "recent-summary-replay";
+  requestTimeoutMs?: number;
 }
+
+export const summaryReplayModelIds = ["anthropic/claude-haiku-5.5", "openai/gpt-6-luna"] as const;
+export const summaryReplayRequestTimeoutMs = SUMMARIZE_CALL_TIMEOUT_MS;
+export const summaryReplayMaxArticles = 10;
 
 function parse(raw: string, language: Language): { summary?: Summary; violations?: string[] } {
   if (language === "ru") {
@@ -134,13 +142,24 @@ export async function runEval(
   modelIds: string[],
   languages: Language[],
   infer: Infer,
+  options: { recentReplay?: boolean; onCase?: (result: EvalCase) => void } = {},
 ): Promise<EvalRun> {
   const selected = models.filter((model) => modelIds.includes(model.id));
   if (selected.length !== modelIds.length || !selected.length) {
     throw new Error("Unknown or duplicate model ID.");
   }
-  const tokenBudget = 4096;
-  const maxInputChars = 24_000;
+  if (
+    options.recentReplay && (
+      languages.length !== 1 || languages[0] !== "ru" || !dataset.articles.length ||
+      dataset.articles.length > summaryReplayMaxArticles ||
+      selected.length !== summaryReplayModelIds.length ||
+      !selected.every((model) => summaryReplayModelIds.some((id) => id === model.id))
+    )
+  ) {
+    throw new Error("Recent summary replay requires 1–10 articles, RU, Haiku 5.5, and Luna.");
+  }
+  const tokenBudget = options.recentReplay ? DEFAULT_STRICT_SPEC.maxTokens : 4096;
+  const maxInputChars = options.recentReplay ? MAX_TEXT_CHARS : 24_000;
   const report: EvalRun = {
     version: 1,
     createdAt: new Date().toISOString(),
@@ -162,13 +181,28 @@ export async function runEval(
       dataset.articles.filter((article) => article.text.length > maxInputChars).length,
     models: selected,
     cases: [],
+    ...(options.recentReplay
+      ? { mode: "recent-summary-replay", requestTimeoutMs: summaryReplayRequestTimeoutMs }
+      : {}),
   };
   for (const article of dataset.articles) {
     for (const language of languages) {
-      for (const model of selected) {
-        report.cases.push(
-          await evaluateCase(article, language, model, infer, tokenBudget, maxInputChars),
+      const runCase = async (model: Model) => {
+        const result = await evaluateCase(
+          article,
+          language,
+          model,
+          infer,
+          tokenBudget,
+          maxInputChars,
         );
+        options.onCase?.(result);
+        return result;
+      };
+      if (options.recentReplay) {
+        report.cases.push(...await Promise.all(selected.map(runCase)));
+      } else {
+        for (const model of selected) report.cases.push(await runCase(model));
       }
     }
   }

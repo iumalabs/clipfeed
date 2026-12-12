@@ -9,7 +9,7 @@ import { FEW_SHOT_EXAMPLE_SUMMARY } from "../../packages/api/src/pipeline/summar
 import { type EvalDataset, sha256 } from "./dataset.ts";
 import { models, requestModel } from "./providers.ts";
 import { combineReportRuns, readReviews, renderReport } from "./report.ts";
-import { runEval } from "./run.ts";
+import { runEval, summaryReplayModelIds, summaryReplayRequestTimeoutMs } from "./run.ts";
 
 Deno.test("summary eval uses the ClipFeed correction prompt and builds a safe HTML report", async () => {
   const source = "<script>alert('untrusted source')</script>";
@@ -71,6 +71,27 @@ Deno.test("summary eval uses the ClipFeed correction prompt and builds a safe HT
   assertEquals(combined.modelRunDates?.[id], rerun.createdAt);
   assertThrows(() => combineReportRuns(run, [{ ...rerun, promptSha256: "different" }]));
   assertThrows(() => combineReportRuns(run, [{ ...rerun, cases: [] }]));
+
+  const replay = await runEval(
+    dataset,
+    [...summaryReplayModelIds],
+    ["ru"],
+    (_m, _s, _u, budget) => {
+      assert(budget < run.tokenBudget);
+      return Promise.resolve({
+        returnedModel: null,
+        inputTokens: 100,
+        outputTokens: 100,
+        estimatedUsd: 0.01,
+        text: JSON.stringify(FEW_SHOT_EXAMPLE_SUMMARY),
+      });
+    },
+    { recentReplay: true },
+  );
+  assertEquals(replay.mode, "recent-summary-replay");
+  assertEquals(replay.requestTimeoutMs, summaryReplayRequestTimeoutMs);
+  assertEquals(replay.cases.length, 2);
+  assert(replay.cases.every((row) => row.attempts[0].summary));
 });
 
 Deno.test("five eval models use supported Cloudflare Gateway protocols and private payload logs", async () => {

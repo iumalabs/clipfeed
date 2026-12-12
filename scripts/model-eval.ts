@@ -9,7 +9,14 @@ import {
 } from "./model-eval/faithfulness-shadow.ts";
 import { renderFaithfulnessShadowReport } from "./model-eval/faithfulness-shadow-report.ts";
 import { combineReportRuns, readReviews, renderReport } from "./model-eval/report.ts";
-import { type EvalRun, type Language, runEval } from "./model-eval/run.ts";
+import {
+  type EvalRun,
+  type Language,
+  runEval,
+  summaryReplayMaxArticles,
+  summaryReplayModelIds,
+  summaryReplayRequestTimeoutMs,
+} from "./model-eval/run.ts";
 import { sampleRankerCandidates, validateRankerDataset } from "./model-eval/ranker-dataset.ts";
 import { renderRankerReport } from "./model-eval/ranker-report.ts";
 import { runRankerEval } from "./model-eval/ranker-run.ts";
@@ -58,13 +65,32 @@ async function readSummaryRun(path: string): Promise<EvalRun> {
 async function main(args: string[]): Promise<void> {
   const [command, ...rest] = args;
   if (command === "sample") {
-    const flags = options(rest, ["--out", "--size"]);
+    const flags = options(rest, ["--out", "--size", "--recent-days", "--exclude"]);
     const size = Number(flags.get("--size") ?? "5");
     if (!Number.isInteger(size) || size < 1 || size > 40) {
       throw new Error("Choose a sample size between 1 and 40.");
     }
     const path = flags.get("--out") ?? ".clipfeed-eval/dataset.json";
-    const dataset = await sampleD1(access(), env("CLIPFEED_D1_ID"), size);
+    const recentDays = flags.get("--recent-days");
+    const exclude = flags.get("--exclude");
+    let recent: { since: string; excludedIds: Set<string> } | undefined;
+    if (exclude && !recentDays) throw new Error("Use --exclude with --recent-days.");
+    if (recentDays) {
+      const days = Number(recentDays);
+      if (!Number.isInteger(days) || days < 1 || days > 30) {
+        throw new Error("Choose a recent window between 1 and 30 days.");
+      }
+      const prior = await Promise.all(
+        (exclude?.split(",") ?? []).map(async (file) =>
+          await readDataset(JSON.parse(await Deno.readTextFile(file)))
+        ),
+      );
+      recent = {
+        since: new Date(Date.now() - days * 86_400_000).toISOString(),
+        excludedIds: new Set(prior.flatMap(({ articles }) => articles.map(({ id }) => id))),
+      };
+    }
+    const dataset = await sampleD1(access(), env("CLIPFEED_D1_ID"), size, fetch, recent);
     await writePrivate(path, JSON.stringify(dataset, null, 2) + "\n");
     console.log(`Sample saved to ${path}`);
     return;
@@ -113,8 +139,14 @@ async function main(args: string[]): Promise<void> {
     console.log(`Ranker report saved to ${path}`);
     return;
   }
-  if (command === "run") {
-    const flags = options(rest, ["--dataset", "--out-dir", "--models", "--languages", "--split"]);
+  if (command === "run" || command === "summary-replay") {
+    const recentReplay = command === "summary-replay";
+    const flags = options(
+      rest,
+      recentReplay
+        ? ["--dataset", "--out-dir"]
+        : ["--dataset", "--out-dir", "--models", "--languages", "--split"],
+    );
     const dataset = await readDataset(
       JSON.parse(await Deno.readTextFile(flags.get("--dataset") ?? ".clipfeed-eval/dataset.json")),
     );
@@ -122,12 +154,23 @@ async function main(args: string[]): Promise<void> {
     if (split && !["pilot", "development", "holdout"].includes(split)) {
       throw new Error("Unknown split.");
     }
-    dataset.articles = dataset.articles.filter((article) =>
-      split ? article.split === split : article.split !== "holdout"
-    );
+    if (recentReplay) {
+      if (!dataset.recentSince || !Number.isFinite(Date.parse(dataset.recentSince))) {
+        throw new Error("Create a recent snapshot with sample --recent-days first.");
+      }
+      if (dataset.articles.length > summaryReplayMaxArticles) {
+        throw new Error(`Limit summary replay to ${summaryReplayMaxArticles} articles.`);
+      }
+    } else {
+      dataset.articles = dataset.articles.filter((article) =>
+        split ? article.split === split : article.split !== "holdout"
+      );
+    }
     if (!dataset.articles.length) throw new Error("No articles in the selected split.");
-    const modelIds = flags.get("--models")?.split(",") ?? models.map((model) => model.id);
-    const languages = flags.get("--languages")?.split(",") ?? ["ru", "en"];
+    const modelIds = recentReplay
+      ? [...summaryReplayModelIds]
+      : flags.get("--models")?.split(",") ?? models.map((model) => model.id);
+    const languages = recentReplay ? ["ru"] : flags.get("--languages")?.split(",") ?? ["ru", "en"];
     if (
       languages.some((language) => language !== "ru" && language !== "en") ||
       new Set(languages).size !== languages.length
@@ -140,11 +183,31 @@ async function main(args: string[]): Promise<void> {
     await Deno.mkdir(dirname(outDir), { recursive: true, mode: 0o700 });
     await Deno.mkdir(outDir, { mode: 0o700 });
     console.log("Evaluation started.");
+    const total = dataset.articles.length * languages.length * modelIds.length;
+    let completed = 0;
     const run = await runEval(
       dataset,
       modelIds,
       languages as Language[],
-      (model, system, user, budget) => requestModel(gateway, model, system, user, budget),
+      (model, system, user, budget) =>
+        requestModel(
+          gateway,
+          model,
+          system,
+          user,
+          budget,
+          fetch,
+          recentReplay ? summaryReplayRequestTimeoutMs : undefined,
+        ),
+      {
+        recentReplay,
+        onCase: ({ modelId, attempts }) =>
+          console.log(
+            `Completed ${++completed}/${total} · ${modelId} · ${attempts.length} request(s) · ${
+              attempts.at(-1)?.summary ? "valid" : "failed"
+            }`,
+          ),
+      },
     );
     const path = join(outDir, "report.html");
     await writePrivate(join(outDir, "report.json"), JSON.stringify(run, null, 2) + "\n");
@@ -294,7 +357,8 @@ async function main(args: string[]): Promise<void> {
   }
   if (command === undefined || command === "--help") {
     console.log(
-      "deno task eval:models sample [--size 5] [--out .clipfeed-eval/dataset.json]\n" +
+      "deno task eval:models sample [--size 5] [--out path] [--recent-days 7] [--exclude path,path]\n" +
+        "deno task eval:models summary-replay --dataset path [--out-dir directory]\n" +
         "deno task eval:models ranker-sample [--out .clipfeed-eval/ranker-dataset.json]\n" +
         "deno task eval:models ranker-run [--dataset path] [--out-dir directory]\n" +
         "deno task eval:models ranker-report --input path/to/report.json [--reviews path] [--out path]\n" +

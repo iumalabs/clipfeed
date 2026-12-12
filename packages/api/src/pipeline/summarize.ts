@@ -21,7 +21,7 @@ const ANTHROPIC_VERSION = "2023-06-01";
 // LLM call site can be tuned to its own observed latency instead of sharing
 // one timeout — the owner's existing Retry button covers the rarer case
 // where the model would have eventually succeeded given even longer.
-const SUMMARIZE_CALL_TIMEOUT_MS = 60_000;
+export const SUMMARIZE_CALL_TIMEOUT_MS = 60_000;
 
 // env.AI.run() is a binding call, not a fetch — our ambient Ai type has no
 // AbortSignal param to cancel it directly, so this races it against a timer
