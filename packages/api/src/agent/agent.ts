@@ -1,20 +1,12 @@
 import "../env.d.ts";
 import type { Candidate, SourceConfig } from "./agent-types.ts";
 import { fetchAllCandidates, SOURCES } from "./sources.ts";
-import {
-  buildCandidatePool,
-  parseSemanticDedupMaxCandidates,
-  parseSemanticDedupThreshold,
-} from "./agent-pool.ts";
+import { buildConfiguredCandidatePool } from "./agent-pool.ts";
 import { rankCandidates } from "./ranking.ts";
 import { findArticleIdByUrl, insertPendingArticle } from "../articles/db.ts";
 import { enqueueArticleJob } from "../pipeline/queue.ts";
 import { sourceFromUrl } from "../articles/validation.ts";
-import { resolveEmbeddingModel } from "../search/embeddings.ts";
-import { loadBlocklistConfig } from "./curation.ts";
-import { listAutoBlocks } from "./autoblock.ts";
 import { type AgentRunTrigger, recordAgentRun } from "./agent-run-tracker.ts";
-import { isRobotsRespectEnabled } from "../pipeline/robots.ts";
 import { normalizePublishedAt } from "../pipeline/publishedDate.ts";
 
 // Structured, category-level stage log for the agent job — counts and ids
@@ -65,29 +57,10 @@ export async function runAgentJob(
     failed: failed.map((f) => f.id),
   });
 
-  // Task 33 §2/§5: absolute domain block (manual blocklist.json + KV
-  // auto-learned blocks), applied inside buildCandidatePool before any
-  // ranking happens. The autoblock list is fetched ONCE per run here
-  // (rather than per-candidate) and passed down as a plain Set.
-  const blocklistConfig = loadBlocklistConfig();
-  const autoBlocks = await listAutoBlocks(env.CACHE);
-  const autoBlockedDomains = new Set(autoBlocks.map((entry) => entry.domain));
-
   const poolStart = performance.now();
-  const { pool, dedupDrops, blockedDropped, robotsDropped } = await buildCandidatePool(
-    env.DB,
-    env.CACHE,
+  const { pool, dedupDrops, blockedDropped, robotsDropped } = await buildConfiguredCandidatePool(
+    env,
     candidates,
-    new Date(),
-    {
-      ai: env.AI,
-      vectors: env.VECTORS,
-      model: resolveEmbeddingModel(env.EMBEDDING_MODEL),
-      maxCandidates: parseSemanticDedupMaxCandidates(env.SEMANTIC_DEDUP_MAX_CANDIDATES),
-      threshold: parseSemanticDedupThreshold(env.SEMANTIC_DEDUP_THRESHOLD),
-    },
-    { blockedDomains: blocklistConfig.blockedDomains, autoBlockedDomains },
-    isRobotsRespectEnabled(env.ROBOTS_RESPECT),
   );
   const dedupDropCounts = { url: 0, title: 0, jaccard: 0, semantic: 0 };
   for (const drop of dedupDrops) dedupDropCounts[drop.reason] += 1;

@@ -2,12 +2,11 @@ import {
   buildRankPrompts,
   dedupStories,
   fallbackPicks,
-  maxRankedItems,
   parseRankedItems,
   selectPicks,
 } from "../../packages/api/src/agent/ranking.ts";
-import type { Candidate, SourceConfig } from "../../packages/api/src/agent/agent-types.ts";
-import { loadCurationConfig } from "../../packages/api/src/agent/curation.ts";
+import type { RankPrompts } from "../../packages/api/src/agent/ranking.ts";
+import type { SourceConfig } from "../../packages/api/src/agent/agent-types.ts";
 import type { GatewayAccess } from "./providers.ts";
 import { models, requestModel } from "./providers.ts";
 import { type RankerDataset, validateRankerDataset } from "./ranker-dataset.ts";
@@ -15,9 +14,10 @@ import { type RankerDataset, validateRankerDataset } from "./ranker-dataset.ts";
 export interface RankerModelResult {
   id: string;
   name: string;
-  kind: "generative-ranker" | "decision-ranker";
+  kind: "generative-ranker" | "decision-ranker" | "fallback";
   http: number;
-  attempts: number;
+  attempts: number | null;
+  outputBudgets?: number[];
   elapsedMs: number;
   inputTokens: number | null;
   outputTokens: number | null;
@@ -30,7 +30,7 @@ export interface RankerModelResult {
 }
 
 export interface RankerRun {
-  version: 1;
+  version: 2;
   createdAt: string;
   gateway: string;
   dataset: RankerDataset;
@@ -42,6 +42,9 @@ const rankerModels = [
   { id: "@cf/cloudflare/clef", name: "Clef", inputPrice: 0.24 },
   { id: "@cf/cloudflare/clef-flash", name: "Clef Flash", inputPrice: 0.038 },
 ] as const;
+
+const INITIAL_HAIKU_BUDGET = 400;
+const TRUNCATED_HAIKU_RETRY_BUDGET = 1_200;
 
 function obj(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -141,23 +144,24 @@ async function runClef(
   access: GatewayAccess,
   dataset: RankerDataset,
   model: (typeof rankerModels)[number],
-  maxItems: number,
-  vocabulary: string[],
-  selectionConfig: ReturnType<typeof loadCurationConfig>,
+  prompts: RankPrompts,
   fetcher: typeof fetch,
 ): Promise<RankerModelResult> {
   const started = performance.now();
+  const vocabulary = prompts.topicVocabulary;
   let http = 0;
+  let attempts = 0;
+  let decisions = 0;
   let inputTokenTotal = 0;
   let hasUsage = false;
   let error: string | null = null;
-  let ranked: RankerModelResult["ranked"] = [];
   let composition: RankerModelResult["composition"] = null;
   const rows: Array<{ id: string; topic: string; score: number; index: number }> = [];
   const batchSize = 20;
   for (let offset = 0; offset < dataset.candidates.length; offset += batchSize) {
     const batch = dataset.candidates.slice(offset, offset + batchSize);
     const payload = clefQuestions(dataset, batch, vocabulary);
+    attempts++;
     try {
       const response = await fetcher(
         `https://api.cloudflare.com/client/v4/accounts/${
@@ -196,6 +200,8 @@ async function runClef(
         const answer = answers[key.decision];
         const score = answerProbability(answer, vocabulary);
         if (score === null) continue;
+        decisions++;
+        if (obj(answer).choice === "skip") continue;
         rows.push({
           id: key.id,
           topic: answerTopic(answer, vocabulary),
@@ -210,22 +216,22 @@ async function runClef(
       break;
     }
   }
-  if (!error && rows.length !== dataset.candidates.length) {
-    error =
-      `Clef returned decisions for ${rows.length} of ${dataset.candidates.length} candidates.`;
+  if (!error && decisions !== dataset.candidates.length) {
+    error = `Clef returned decisions for ${decisions} of ${dataset.candidates.length} candidates.`;
   }
   rows.sort((a, b) => b.score - a.score || a.index - b.index);
-  ranked = rows.slice(0, maxItems).map(({ id, topic, score }) => ({ id, topic, score }));
+  const ranked = rows.slice(0, prompts.maxItems).map(({ id, topic, score }) => ({
+    id,
+    topic,
+    score,
+  }));
   if (!error) {
     composition = selectPicks(
       ranked.map(({ id, topic }) => ({ id, topic })),
-      dataset.candidates as Candidate[],
-      {
-        topicQuotas: selectionConfig.topicQuotas,
-        prioritySources: selectionConfig.prioritySources,
-        preferredDomains: selectionConfig.preferredDomains,
-      },
+      dataset.candidates,
+      prompts.selectionConfig,
       dataset.pickCount,
+      dataset.recentTitles,
     );
   }
   const elapsedMs = Math.round(performance.now() - started);
@@ -235,13 +241,13 @@ async function runClef(
     name: model.name,
     kind: "decision-ranker",
     http,
-    attempts: 1,
+    attempts,
     elapsedMs,
     inputTokens: hasUsage ? inputTokenTotal : null,
     outputTokens: null,
     estimatedUsd,
     estimatedCostMethod:
-      `Catalog input price: $${model.inputPrice} per million tokens; output price not included.`,
+      `Reported input tokens at $${model.inputPrice} per million; excludes output and unreported usage.`,
     ranked,
     selectedIds: composition?.picks ?? [],
     composition,
@@ -258,7 +264,7 @@ export async function runRankerEval(
   const sources: SourceConfig[] = dataset.sourceIds.map((id) => ({ id, type: "rss" }));
   const prompts = buildRankPrompts(
     dataset.interests,
-    dataset.candidates as Candidate[],
+    dataset.candidates,
     sources,
     dataset.pickCount,
   );
@@ -266,25 +272,32 @@ export async function runRankerEval(
   if (!baseline) {
     throw new Error("The Haiku 5.5 reference model is not configured in the eval runner.");
   }
+  const reference = {
+    ...baseline,
+    // Haiku 5.5 enables adaptive thinking by default and counts it against max_tokens.
+    options: { ...baseline.options, thinking: { type: "disabled" } },
+  };
 
   const started = performance.now();
   let baselineHttp = 0;
-  let attempts = 0;
+  const outputBudgets: number[] = [];
+  let budget = INITIAL_HAIKU_BUDGET;
   let inputTokens = 0;
   let outputTokens = 0;
   let estimatedUsd = 0;
   let hasUsage = false;
   let lastError: string | null = null;
   let rankedItems: ReturnType<typeof parseRankedItems> = null;
+  const validIds = new Set(dataset.candidates.map((candidate) => candidate.id));
   for (let attempt = 0; attempt < 2; attempt++) {
-    attempts++;
+    outputBudgets.push(budget);
     try {
       const reply = await requestModel(
         access,
-        baseline,
+        reference,
         prompts.system,
         prompts.user,
-        400,
+        budget,
         fetcher,
       );
       baselineHttp = 200;
@@ -296,14 +309,16 @@ export async function runRankerEval(
       }
       rankedItems = parseRankedItems(
         reply.text,
-        new Set(dataset.candidates.map((candidate) => candidate.id)),
+        validIds,
         prompts.topicVocabulary,
         prompts.maxItems,
       );
       if (rankedItems) break;
-      lastError = reply.outputTokens === 400
-        ? "Haiku reached the production 400-token response limit without a complete ranked list."
+      const truncated = reply.outputTokens !== null && reply.outputTokens >= budget;
+      lastError = truncated
+        ? `Haiku reached the ${budget}-token limit without a complete ranked list.`
         : "Haiku returned no valid ranked list.";
+      if (truncated) budget = TRUNCATED_HAIKU_RETRY_BUDGET;
     } catch (error) {
       lastError = error instanceof Error ? error.message : "Inference failed.";
     }
@@ -311,53 +326,61 @@ export async function runRankerEval(
   const composition = rankedItems
     ? selectPicks(
       rankedItems,
-      dataset.candidates as Candidate[],
+      dataset.candidates,
       prompts.selectionConfig,
       dataset.pickCount,
+      dataset.recentTitles,
     )
     : null;
-  const fallbackIds = composition ? [] : dedupStories(
-    fallbackPicks(dataset.candidates as Candidate[], dataset.pickCount),
-    dataset.candidates as Candidate[],
-    dataset.pickCount,
-  );
   const baselineResult: RankerModelResult = {
     id: baseline.id,
-    name: "Haiku 5.5 ranker reference",
+    name: "Haiku 5.5 ranker reference (thinking off)",
     kind: "generative-ranker",
     http: baselineHttp,
-    attempts,
+    attempts: outputBudgets.length,
+    outputBudgets,
     elapsedMs: Math.round(performance.now() - started),
     inputTokens: hasUsage ? inputTokens : null,
     outputTokens: hasUsage ? outputTokens : null,
     estimatedUsd: hasUsage ? estimatedUsd : null,
     estimatedCostMethod:
-      "Token usage and the configured Haiku 5.5 input/output catalog prices across attempts.",
+      "Reported input and output tokens at the Haiku 5.5 catalog prices across attempts.",
     ranked: rankedItems?.map((item) => ({ id: item.id, topic: item.topic, score: null })) ?? [],
-    selectedIds: composition?.picks ?? fallbackIds,
+    selectedIds: composition?.picks ?? [],
     composition,
-    error: rankedItems
-      ? null
-      : `Used the production fallback after two attempts. ${lastError ?? "No valid ranked list."}`,
+    error: rankedItems ? null : lastError,
   };
 
-  const config = loadCurationConfig(sources, dataset.pickCount);
-  const decisionResults = await Promise.all(rankerModels.map((model) =>
-    runClef(
-      access,
-      dataset,
-      model,
-      maxRankedItems(dataset.pickCount),
-      config.topicVocabulary,
-      config,
-      fetcher,
-    )
-  ));
+  const fallbackStarted = performance.now();
+  const fallback: RankerModelResult = {
+    id: "deterministic-fallback",
+    name: "Deterministic fallback",
+    kind: "fallback",
+    http: 0,
+    attempts: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    estimatedUsd: 0,
+    estimatedCostMethod: "No inference. Excludes the cost of any failed model calls.",
+    ranked: [],
+    selectedIds: dedupStories(
+      fallbackPicks(dataset.candidates, dataset.pickCount),
+      dataset.candidates,
+      dataset.pickCount,
+      dataset.recentTitles,
+    ),
+    composition: null,
+    elapsedMs: Math.round(performance.now() - fallbackStarted),
+    error: null,
+  };
+  const decisionResults = await Promise.all(
+    rankerModels.map((model) => runClef(access, dataset, model, prompts, fetcher)),
+  );
   return {
-    version: 1,
+    version: 2,
     createdAt: new Date().toISOString(),
     gateway: access.gateway,
     dataset,
-    models: [baselineResult, ...decisionResults],
+    models: [baselineResult, fallback, ...decisionResults],
   };
 }

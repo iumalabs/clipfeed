@@ -143,7 +143,9 @@ export interface AutoBlockEntry {
 // GET /api/admin/curation/blocked endpoint and the agent pool's blocklist
 // filter (fetched once per run, then checked in-memory per candidate,
 // rather than one KV get per candidate).
-export async function listAutoBlocks(cache: KVNamespace): Promise<AutoBlockEntry[]> {
+export async function listAutoBlocks(
+  cache: Pick<KVNamespace, "get" | "list">,
+): Promise<AutoBlockEntry[]> {
   const entries: AutoBlockEntry[] = [];
   let cursor: string | undefined;
   do {

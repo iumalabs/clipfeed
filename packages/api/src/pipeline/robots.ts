@@ -164,7 +164,7 @@ export interface RobotsCheckResult {
 // robots.txt is an opt-in signal, and a failure on our own infrastructure
 // must never silently block ingestion the way a real Disallow would.
 export async function checkRobots(
-  cache: KVNamespace,
+  cache: Pick<KVNamespace, "get" | "put">,
   host: string,
   path: string,
 ): Promise<RobotsCheckResult> {
@@ -203,7 +203,7 @@ export async function checkRobots(
 // and returns fully-allowed), and returns the host alongside the verdict so
 // a caller can log it (e.g. agent-pool.ts's pool_dropped_robots).
 export async function robotsAllowsUrl(
-  cache: KVNamespace,
+  cache: Pick<KVNamespace, "get" | "put">,
   respectEnabled: boolean,
   targetUrl: string,
 ): Promise<RobotsCheckResult & { host: string }> {

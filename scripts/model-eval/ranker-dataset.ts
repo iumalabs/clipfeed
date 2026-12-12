@@ -15,7 +15,8 @@ export interface RankerDataset {
   pickCount: number;
   topicVocabulary: string[];
   sourceIds: string[];
-  inputStage: "fresh-source-snapshot";
+  inputStage: "fresh-source-snapshot" | "production-filtered-pool";
+  recentTitles?: string[];
   limitations: string[];
   candidates: RankerCandidate[];
 }
@@ -47,6 +48,40 @@ function parsePickCount(raw: string | undefined): number {
   return Number.isInteger(value) && value >= 1 && value <= 20 ? value : DEFAULT_PICK_COUNT;
 }
 
+export async function createRankerDataset(
+  candidates: Candidate[],
+  now: Date,
+  config: Pick<
+    RankerDataset,
+    "interests" | "pickCount" | "inputStage" | "limitations" | "recentTitles"
+  >,
+): Promise<RankerDataset> {
+  if (!candidates.length) {
+    throw new Error("The configured sources returned no eligible candidates.");
+  }
+  const sampledAt = now.toISOString();
+  const sourceIds = SOURCES.map((source) => source.id);
+  const fingerprint = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify({ config, sourceIds, candidates })),
+  );
+  const hash = Array.from(new Uint8Array(fingerprint), (byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  return {
+    ...config,
+    version: `ranker-${sampledAt.slice(0, 10)}-${hash.slice(0, 12)}`,
+    sampledAt,
+    sourceIds,
+    topicVocabulary: loadCurationConfig(SOURCES, config.pickCount).topicVocabulary,
+    candidates: candidates.map((candidate) => ({
+      ...candidate,
+      relevance: null,
+      topic: null,
+      reviewNotes: null,
+    })),
+  };
+}
+
 export async function sampleRankerCandidates(
   now = new Date(),
   fetchCandidates = fetchAllCandidates,
@@ -66,43 +101,18 @@ export async function sampleRankerCandidates(
   }
 
   candidates.sort((a, b) => (candidateTime(b) ?? 0) - (candidateTime(a) ?? 0));
-  const selected = candidates.slice(0, POOL_CAP).map((candidate) => ({
-    ...candidate,
-    relevance: null,
-    topic: null,
-    reviewNotes: null,
-  } satisfies RankerCandidate));
-  if (!selected.length) throw new Error("The configured sources returned no recent candidates.");
 
-  const sampledAt = now.toISOString();
-  const fingerprint = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(
-      selected.map(({ sourceId, url, title }) => `${sourceId}:${url}:${title}`).join("\n"),
-    ),
-  );
-  const hash = Array.from(new Uint8Array(fingerprint), (byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-
-  return {
-    version: `ranker-${sampledAt.slice(0, 10)}-${hash.slice(0, 12)}`,
-    sampledAt,
+  return await createRankerDataset(candidates.slice(0, POOL_CAP), now, {
     interests: Deno.env.get("INTEREST_TOPICS") ??
       "AI/LLMs and their engineering; computer hardware; Linux; software development; Cloudflare and edge computing; security; notable science/tech news",
     pickCount: parsePickCount(Deno.env.get("AGENT_DAILY_PICKS")),
-    topicVocabulary: loadCurationConfig(
-      SOURCES,
-      parsePickCount(Deno.env.get("AGENT_DAILY_PICKS")),
-    ).topicVocabulary,
-    sourceIds: SOURCES.map((source) => source.id),
     inputStage: "fresh-source-snapshot",
     limitations: [
       "This snapshot contains fresh feed and Hacker News candidates before ranking, including candidates that were not selected.",
       "It does not apply the production D1 existing-article check, learned/manual blocklists, robots policy, title/Jaccard deduplication, or semantic deduplication.",
       "Use the snapshot to compare ranking preferences only; do not interpret it as a complete simulation of the production selection pipeline.",
     ],
-    candidates: selected,
-  };
+  });
 }
 
 export function validateRankerDataset(value: unknown): RankerDataset {
@@ -112,8 +122,15 @@ export function validateRankerDataset(value: unknown): RankerDataset {
   const dataset = value as Partial<RankerDataset>;
   if (
     typeof dataset.version !== "string" || typeof dataset.sampledAt !== "string" ||
-    typeof dataset.interests !== "string" || !Number.isInteger(dataset.pickCount) ||
+    typeof dataset.interests !== "string" || typeof dataset.pickCount !== "number" ||
+    !Number.isInteger(dataset.pickCount) || dataset.pickCount < 1 || dataset.pickCount > 20 ||
     !Array.isArray(dataset.sourceIds) || !Array.isArray(dataset.topicVocabulary) ||
+    !Array.isArray(dataset.limitations) ||
+    !["fresh-source-snapshot", "production-filtered-pool"].includes(dataset.inputStage ?? "") ||
+    (dataset.inputStage === "production-filtered-pool" && !Array.isArray(dataset.recentTitles)) ||
+    (dataset.recentTitles !== undefined &&
+      (!Array.isArray(dataset.recentTitles) ||
+        !dataset.recentTitles.every((title) => typeof title === "string"))) ||
     !Array.isArray(dataset.candidates) ||
     dataset.candidates.length === 0
   ) {
@@ -127,7 +144,7 @@ export function validateRankerDataset(value: unknown): RankerDataset {
       typeof candidate.url !== "string" || typeof candidate.snippet !== "string" ||
       !(candidate.relevance === null ||
         ["relevant", "not_relevant", "uncertain"].includes(candidate.relevance)) ||
-      !(candidate.topic === null || typeof candidate.topic === "string") ||
+      !(candidate.topic === null || dataset.topicVocabulary.includes(candidate.topic)) ||
       !(candidate.reviewNotes === null || typeof candidate.reviewNotes === "string")
     ) {
       throw new Error("Ranker dataset contains an invalid or duplicate candidate.");

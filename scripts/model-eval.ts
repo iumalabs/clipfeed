@@ -18,7 +18,7 @@ import {
   summaryReplayRequestTimeoutMs,
 } from "./model-eval/run.ts";
 import { sampleRankerCandidates, validateRankerDataset } from "./model-eval/ranker-dataset.ts";
-import { renderRankerReport } from "./model-eval/ranker-report.ts";
+import { renderRankerReport, renderRankerReview } from "./model-eval/ranker-report.ts";
 import { runRankerEval } from "./model-eval/ranker-run.ts";
 
 function options(args: string[], supported: string[]): Map<string, string> {
@@ -117,14 +117,23 @@ async function main(args: string[]): Promise<void> {
     await Deno.mkdir(outDir, { recursive: true, mode: 0o700 });
     const run = await runRankerEval(gateway, dataset);
     await writePrivate(join(outDir, "report.json"), JSON.stringify(run, null, 2) + "\n");
-    const htmlPath = join(outDir, "report.html");
-    await writePrivate(htmlPath, renderRankerReport(run));
-    if (run.models.every((model) => model.error)) {
+    const reviewPath = join(outDir, "review.html");
+    await writePrivate(reviewPath, renderRankerReview(dataset));
+    if (run.models.filter((model) => model.kind !== "fallback").every((model) => model.error)) {
       Deno.exitCode = 1;
-      console.error(`All ranker requests failed. Report saved to ${htmlPath}`);
+      console.error(`All model routes failed. Results saved to ${join(outDir, "report.json")}`);
     } else {
-      console.log(`Ranker report saved to ${htmlPath}`);
+      console.log(`Ranker results saved. Open ${reviewPath} for blind review.`);
     }
+    return;
+  }
+  if (command === "ranker-review") {
+    const flags = options(rest, ["--dataset", "--out"]);
+    const input = flags.get("--dataset") ?? ".clipfeed-eval/ranker-dataset.json";
+    const dataset = JSON.parse(await Deno.readTextFile(input));
+    const path = flags.get("--out") ?? join(dirname(input), "review.html");
+    await writePrivate(path, renderRankerReview(dataset), true);
+    console.log(`Blind ranker review saved to ${path}`);
     return;
   }
   if (command === "ranker-report") {
@@ -361,6 +370,7 @@ async function main(args: string[]): Promise<void> {
         "deno task eval:models summary-replay --dataset path [--out-dir directory]\n" +
         "deno task eval:models ranker-sample [--out .clipfeed-eval/ranker-dataset.json]\n" +
         "deno task eval:models ranker-run [--dataset path] [--out-dir directory]\n" +
+        "deno task eval:models ranker-review [--dataset path] [--out path]\n" +
         "deno task eval:models ranker-report --input path/to/report.json [--reviews path] [--out path]\n" +
         "deno task eval:models run [--dataset path] [--out-dir directory] [--languages ru,en] [--split pilot] [--models id,id]\n" +
         "deno task eval:models report --input path/to/report.json [--reruns path,path] [--reviews path] [--models id,id] [--out-json path] [--out path]\n" +
