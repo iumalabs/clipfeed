@@ -22,6 +22,19 @@ as the Haiku reference and no longer include Haiku 4.5.
 
 ## Summary generation
 
+### Canary smoke verification
+
+The canary was exercised from an isolated local Worker using the remote AI binding and a synthetic
+article. Luna passed the strict validator on its first call. With a synthetic Luna transport
+failure, the real Haiku 5.5 call hit the initial token limit and passed after the budget increase.
+With the share set to zero, the selector chose the control path.
+
+AI Gateway returned log costs of $0.00032126 for the Luna call and $0.00209530 for the two Haiku
+fallback calls in this smoke. The synthetic Luna failure did not send a billable request. The
+account usage history returned HTTP 403 under the current Wrangler session. The Gateway log costs
+and the smoke timings only describe the synthetic run. Live canary traffic and reconciliation with
+account usage are tracked in #135.
+
 ### Recent D1 replay
 
 Replay `d1-summary-recent-e204a454ebf6` used six ready articles added in the preceding seven days
