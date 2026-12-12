@@ -9,7 +9,7 @@ requires production quality and cost data.
 | ------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Summary generation  | Advance GPT-6 Luna to a larger evaluation. Use Haiku 5.5 as the reference. | Luna passed 10/10 cases with retries and had the lowest median latency on the five-article pilot. Kimi reached the request deadline on nine cases. Actual billing and evaluation on more articles are still pending. |
 | Source verification | Keep the current Llama judge.                                              | The 30-claim holdout is small, includes one post-run adjudication, and has an unresolved temporal-policy example. The recent D1 replay is agreement-only and is not live shadow traffic or gold-label accuracy.      |
-| Article ranking     | Defer a model decision.                                                    | Only one 99-candidate snapshot has been run and none of its candidates have human relevance/topic labels. Haiku 5.5 hit its output cap and used the existing fallback.                                               |
+| Article ranking     | Defer a model decision.                                                    | The first production-filtered pool has 18 candidates, two unavailable sources, and one reviewer. A second independent filtered pool and independent review are pending.                                              |
 | Billing comparison  | Defer cost-based selection.                                                | The runner has token-based estimates, not invoice data. The current Wrangler OAuth session cannot read AI Gateway billing metadata.                                                                                  |
 
 The limited production canary is the next evaluation gate. The control route is the legacy Haiku 4.5
@@ -247,6 +247,32 @@ The private snapshot and outputs are ignored by Git. Rebuild the standalone HTML
 ```sh
 deno task eval:models ranker-report --input .clipfeed-eval/ranker-haiku-5.5/report.json --out .clipfeed-eval/ranker-haiku-5.5/report.html
 ```
+
+### First production-filtered ranker pool
+
+On December 12, 2026 UTC, a local `cf dev` session captured 18 candidates using the agent pool
+builder and the deployed D1, KV, Workers AI, and Vectorize bindings. The Verge and Tom's Hardware
+feeds were unavailable. A single assistant reviewer used titles and available snippets without
+seeing model picks: 11 candidates were relevant, two were not relevant, and five were uncertain.
+
+Haiku reached its output cap with adaptive thinking on, both at 400 and at 1,200 tokens. With
+thinking off, Haiku returned a valid ranking on the first request in one run and on the retry in the
+complete run below. Clef Flash had one request failure in a separate run on the same pool. The table
+describes one complete run via the Workers AI binding and AI Gateway; the earlier attempts are
+retained in separate private artifacts.
+
+| Route                    | Picks | Relevant / definitively labeled picks | Relevant found / 11 | Topic matches | Requests | Latency | Estimated cost |
+| ------------------------ | ----: | ------------------------------------: | ------------------: | ------------: | -------: | ------: | -------------: |
+| Haiku 5.5 (thinking off) |     6 |                                   5/6 |                5/11 |           3/5 |        2 |  4.57 s |       $0.00072 |
+| Deterministic fallback   |    15 |                                  9/11 |                9/11 |           n/a |        0 |  0.01 s |              0 |
+| Clef 2                   |     5 |                                   5/5 |                5/11 |           3/5 |        1 |  0.71 s |       $0.00154 |
+| Clef                     |     5 |                                   5/5 |                5/11 |           4/5 |        1 |  1.25 s |       $0.00154 |
+| Clef Flash               |     5 |                                   5/5 |                5/11 |           3/5 |        1 |  0.81 s |       $0.00024 |
+
+All Clef calls fit in one request on this small pool. Uncertain candidates are excluded from the
+quality denominators. The fallback found more relevant stories but selected more candidates as well.
+The quality, request-count, and latency differences are preliminary; repeat the comparison on
+independent snapshots and check the labels before choosing a model.
 
 ## Next steps
 

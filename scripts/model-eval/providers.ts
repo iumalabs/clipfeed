@@ -197,7 +197,13 @@ export async function requestModel(
   switch (model.protocol) {
     case "messages":
       path = "/ai/v1/messages";
-      body = { model: model.id, system, messages: messages.slice(1), max_tokens: budget };
+      body = {
+        model: model.id,
+        system,
+        messages: messages.slice(1),
+        max_tokens: budget,
+        ...model.options,
+      };
       break;
     case "responses":
       path = "/ai/v1/responses";

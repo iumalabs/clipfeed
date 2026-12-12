@@ -201,10 +201,11 @@ deno task eval:models ranker-report --input .clipfeed-eval/ranker-pool-a/report.
 Open the blind review page, label all candidates and save its JSON export as `pool-a-reviews.json`
 before opening the comparison report. `ranker-run` also generates a blind review page beside the
 private results. The comparison separates successful Haiku 5.5 selections from the deterministic
-fallback on the same pool. Haiku starts at the production cap of 400 output tokens; a truncated
-response gets one evaluation-only retry at 1,200. The comparison records the actual request count
-for every route and reports latency, estimated cost, and selection differences per snapshot. Clef
-decisions marked `skip` count toward response completeness and are excluded from the ranked list.
+fallback on the same pool. The Haiku 5.5 ranker runs with adaptive thinking disabled so the budget
+goes to the JSON list. It starts at the production cap of 400 output tokens; a truncated response
+gets one evaluation-only retry at 1,200. The comparison records the actual request count for every
+route and reports latency, estimated cost, and selection differences per snapshot. Clef decisions
+marked `skip` count toward response completeness and are excluded from the ranked list.
 
 ## Story 5. Decide and prepare a model rollout
 

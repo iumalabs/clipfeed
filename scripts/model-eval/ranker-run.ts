@@ -272,6 +272,11 @@ export async function runRankerEval(
   if (!baseline) {
     throw new Error("The Haiku 5.5 reference model is not configured in the eval runner.");
   }
+  const reference = {
+    ...baseline,
+    // Haiku 5.5 enables adaptive thinking by default and counts it against max_tokens.
+    options: { ...baseline.options, thinking: { type: "disabled" } },
+  };
 
   const started = performance.now();
   let baselineHttp = 0;
@@ -289,7 +294,7 @@ export async function runRankerEval(
     try {
       const reply = await requestModel(
         access,
-        baseline,
+        reference,
         prompts.system,
         prompts.user,
         budget,
@@ -329,7 +334,7 @@ export async function runRankerEval(
     : null;
   const baselineResult: RankerModelResult = {
     id: baseline.id,
-    name: "Haiku 5.5 ranker reference",
+    name: "Haiku 5.5 ranker reference (thinking off)",
     kind: "generative-ranker",
     http: baselineHttp,
     attempts: outputBudgets.length,

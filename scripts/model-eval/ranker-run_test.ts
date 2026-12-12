@@ -38,6 +38,7 @@ Deno.test("ranker retries truncated Haiku and records actual Clef calls and fall
     requests.set(path, (requests.get(path) ?? 0) + 1);
     assertEquals(new Headers(init?.headers).get("cf-aig-collect-log-payload"), "false");
     if (path.endsWith("/messages")) {
+      assertEquals(body.thinking, { type: "disabled" });
       budgets.push(body.max_tokens);
       const first = budgets.length === 1;
       return Promise.resolve(Response.json({
