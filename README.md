@@ -726,6 +726,10 @@ is tied to a specific account, domain, or Access team.
      ```
      deno run -A npm:wrangler secret put ANTHROPIC_API_KEY
      ```
+
+   To configure article ranking separately, set `RANK_MODEL` for AI Gateway and direct Anthropic, or
+   `RANK_WORKERS_AI_MODEL` for native Workers AI, in `[vars]` in `wrangler.toml`. An omitted or
+   blank ranking setting inherits `SUMMARY_MODEL` or `WORKERS_AI_MODEL` for that route.
 4. `deno task deploy`.
 5. **`workers_dev = false`** in `wrangler.toml` means your Worker does **not** get a `*.workers.dev`
    URL by default after this deploy — attach a custom domain first (Workers & Pages → your Worker →

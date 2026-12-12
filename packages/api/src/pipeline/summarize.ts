@@ -1665,7 +1665,7 @@ function extractWorkersAiText(result: unknown): string {
   return text;
 }
 
-export async function callLlm(
+export async function callRankingLlm(
   mode: LlmMode,
   env: Env,
   systemPrompt: string,
@@ -1674,7 +1674,8 @@ export async function callLlm(
 ): Promise<string> {
   if (mode === "workers-ai") {
     try {
-      const result = await runAiWithTimeout(env.AI, env.WORKERS_AI_MODEL, {
+      const model = env.RANK_WORKERS_AI_MODEL?.trim() || env.WORKERS_AI_MODEL;
+      const result = await runAiWithTimeout(env.AI, model, {
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userMessage },
@@ -1688,19 +1689,20 @@ export async function callLlm(
     }
   }
 
+  const model = env.RANK_MODEL?.trim() || env.SUMMARY_MODEL;
   const config: AnthropicConfig = mode === "gateway"
     ? {
       apiKey: env.ANTHROPIC_API_KEY,
       aiGatewayUrl: env.AI_GATEWAY_URL,
       aiGatewayToken: env.CF_AIG_TOKEN,
-      model: env.SUMMARY_MODEL,
+      model,
     }
-    : { apiKey: env.ANTHROPIC_API_KEY, model: env.SUMMARY_MODEL };
+    : { apiKey: env.ANTHROPIC_API_KEY, model };
 
   return await callAnthropic(config, systemPrompt, userMessage, maxTokens);
 }
 
-// Kept as a thin, retry-free wrapper around callAnthropicRaw for callLlm
+// Kept as a thin, retry-free wrapper around callAnthropicRaw for callRankingLlm
 // above (the ranking module's use case genuinely wants a single call, no
 // truncation-retry/schema machinery) — NOT used by the summarization paths
 // above, which use callAnthropicChecked instead.

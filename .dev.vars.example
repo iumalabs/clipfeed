@@ -21,6 +21,8 @@
 # Optional local overrides of the [vars] defaults in wrangler.toml.
 # SUMMARY_MODEL=claude-haiku-4-5-20251001
 # WORKERS_AI_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast
+# RANK_MODEL=claude-haiku-4-5-20251001
+# RANK_WORKERS_AI_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast
 # DAILY_SUMMARY_LIMIT=80
 # PENDING_TIMEOUT_MIN=8
 # QUEUE_WAIT_TIMEOUT_MIN=60
