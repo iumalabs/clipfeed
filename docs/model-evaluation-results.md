@@ -22,6 +22,32 @@ as the Haiku reference and no longer include Haiku 4.5.
 
 ## Summary generation
 
+### Recent D1 replay
+
+Replay `d1-summary-recent-e204a454ebf6` used six ready articles added in the preceding seven days
+with no article IDs from the pilot, development or holdout sets. One sampled entry was replaced
+before inference because its saved text contained navigation instead of the article. The 13
+reference facts were recorded before inference. The replay used the default strict Russian prompt, a
+30,000-character input cap, the production initial budget of 2,266 tokens, a 60-second request
+deadline, and at most one validation retry at the same budget.
+
+| Model      | Valid first pass | Valid with retry | Median case latency | Estimated cost per valid summary |
+| ---------- | ---------------: | ---------------: | ------------------: | -------------------------------: |
+| GPT-6 Luna |              4/6 |              5/6 |             10.33 s |                         $0.00129 |
+| Haiku 5.5  |              2/6 |              5/6 |             18.07 s |                         $0.00294 |
+
+The assistant reviewed all ten valid summaries with model labels masked. On the four articles valid
+for both models, Luna covered 7/8 reference facts and Haiku covered 6/8. Luna's failed case remained
+structurally invalid after its retry. Both failed Haiku attempts used all 2,266 output tokens. The
+production Anthropic adapter can increase the budget after a truncation, while this comparison held
+the budget constant across attempts.
+
+Replaying the saved responses with Haiku as a fallback after Luna's failure gives 6/6 valid
+summaries, ten requests, and an estimated $0.00156 per valid summary. The slowest case would sum to
+31.43 seconds at the observed request latencies. This result supports testing an actual fallback
+before a live rollout. Gateway invoice attribution and a live parallel run are pending. The reviewed
+HTML and JSON are in the private `.clipfeed-eval/luna-recent-replay-v1/` directory.
+
 ### Follow-up after funding AI Gateway
 
 After the account added Unified Billing credits, GPT-6 Luna and Kimi K3.1 Pro ran on the same five

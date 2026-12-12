@@ -16,6 +16,7 @@ export interface EvalDataset {
   version: string;
   sampledAt: string;
   articles: EvalArticle[];
+  recentSince?: string;
 }
 
 export function object(value: unknown): Record<string, unknown> {
@@ -118,6 +119,7 @@ export async function sampleD1(
   database: string,
   size: number,
   fetcher = fetch,
+  recent?: { since: string; excludedIds: ReadonlySet<string> },
 ): Promise<EvalDataset> {
   const url = cloudflareUrl(access.account, `/d1/database/${encodeURIComponent(database)}/query`);
   async function query<T>(sql: string, params: string[]): Promise<T[]> {
@@ -138,11 +140,18 @@ export async function sampleD1(
 
   const candidates = await query<Candidate>(
     `SELECT id, source, lang_original, length(full_text) AS chars, archived, faithfulness_verdict
-     FROM articles WHERE length(trim(full_text)) >= 300 ORDER BY added_at DESC, id LIMIT 4000`,
-    [],
+     FROM articles WHERE length(trim(full_text)) >= 300${
+      recent ? " AND status = 'ready' AND archived = 0 AND added_at >= ?" : ""
+    } ORDER BY added_at DESC, id LIMIT 4000`,
+    recent ? [recent.since] : [],
   );
-  const ids = selectSample(candidates, size);
+  const ids = selectSample(candidates.filter((row) => !recent?.excludedIds.has(row.id)), size);
   if (!ids.length) throw new Error("D1 returned no articles with usable stored text.");
+  if (recent && ids.length !== size) {
+    throw new Error(
+      `Only ${ids.length} eligible recent articles. Choose a smaller sample or wider window.`,
+    );
+  }
   const rows = await query<{
     id: string;
     title: string;
@@ -151,8 +160,10 @@ export async function sampleD1(
     full_text: string;
   }>(
     `SELECT id, title, source, lang_original, full_text FROM articles
-     WHERE length(trim(full_text)) >= 300 AND id IN (${ids.map(() => "?").join(", ")})`,
-    ids,
+     WHERE length(trim(full_text)) >= 300 AND id IN (${ids.map(() => "?").join(", ")})${
+      recent ? " AND status = 'ready' AND archived = 0 AND added_at >= ?" : ""
+    }`,
+    recent ? [...ids, recent.since] : ids,
   );
   const byId = new Map(rows.map((row) => [row.id, row]));
   const articles: EvalArticle[] = [];
@@ -179,5 +190,6 @@ export async function sampleD1(
     version: `d1-${sampledAt.slice(0, 10)}-${fingerprint.slice(0, 12)}`,
     sampledAt,
     articles,
+    ...(recent ? { recentSince: recent.since } : {}),
   };
 }

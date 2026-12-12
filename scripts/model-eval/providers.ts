@@ -189,6 +189,7 @@ export async function requestModel(
   user: string,
   budget: number,
   fetcher = fetch,
+  timeoutMs = 120_000,
 ): Promise<ModelReply> {
   const messages = [{ role: "system", content: system }, { role: "user", content: user }];
   let path: string;
@@ -230,7 +231,7 @@ export async function requestModel(
     method: "POST",
     headers,
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(120_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw await inferenceFailure(response);
   const payload = object(await response.json());
