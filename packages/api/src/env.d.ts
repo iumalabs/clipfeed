@@ -45,7 +45,17 @@ declare global {
   }
 
   interface Ai {
-    run(model: string, input: unknown): Promise<unknown>;
+    run(
+      model: string,
+      input: unknown,
+      options?: {
+        gateway: {
+          id: string;
+          skipCache?: boolean;
+          metadata?: Record<string, string | number | boolean>;
+        };
+      },
+    ): Promise<unknown>;
   }
 
   // Minimal ambient Vectorize types — same "extend as we actually use it"
@@ -184,6 +194,8 @@ declare global {
     ANTHROPIC_API_KEY?: string;
     AI_GATEWAY_URL?: string;
     CF_AIG_TOKEN?: string;
+    SUMMARY_CANARY_GATEWAY_ID?: string;
+    SUMMARY_CANARY_PERCENT?: string;
     // Owner-tunable summary length: total body characters (all paragraphs,
     // per language) to aim for. [vars] string (like AGENT_HOUR_UTC below),
     // parsed defensively by summarize.ts's parseSummaryBodyTargetChars — a

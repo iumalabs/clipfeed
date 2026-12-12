@@ -67,7 +67,11 @@ async function notifyTelegram(env: Env, notify: QueueNotify, articleId: string):
 // runResummarization themselves. Re-reads the article row rather than
 // carrying its fields in the message: the row already has everything
 // (title/url/tags set at insert time), so the message body stays tiny.
-export async function processQueueMessage(env: Env, message: QueueMessage): Promise<void> {
+export async function processQueueMessage(
+  env: Env,
+  message: QueueMessage,
+  deliveryAttempt?: number,
+): Promise<void> {
   // Task 41 Part C: the very first thing a consumer invocation does for
   // this row — see db.ts's sweepStalePending, which uses this to tell
   // "still waiting in the queue" (processing_started_at still null) apart
@@ -110,6 +114,10 @@ export async function processQueueMessage(env: Env, message: QueueMessage): Prom
       source: article.source,
       addedAt: article.added_at,
       alreadyEnforced,
+      processingAttempt: article.status === "pending" && article.error === null &&
+          article.summary_json === null
+        ? deliveryAttempt
+        : undefined,
     });
   } else if (message.kind === "translate") {
     // Task 35 Part A §3: requires stored full_text to generate the EN
