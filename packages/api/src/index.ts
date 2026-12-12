@@ -1225,7 +1225,7 @@ export default {
         attempt: message.attempts,
       }));
       try {
-        await processQueueMessage(env, message.body);
+        await processQueueMessage(env, message.body, message.attempts);
         message.ack();
         console.log(JSON.stringify({
           event: "queue_done",

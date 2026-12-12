@@ -15,6 +15,7 @@ import {
   summarizeArticleWithWorkersAi,
 } from "./summarize.ts";
 import { tryConsumeSummaryBudget } from "./cost-guard.ts";
+import { summarizeCanaryArticle, summaryCanaryGateway } from "./summary-canary.ts";
 import {
   markArticleFailed,
   markArticleReady,
@@ -73,6 +74,7 @@ export interface PipelineInput {
   // runFaithfulnessStage records a fresh verdict but never repairs/
   // regenerates or re-evaluates the agent/owner archive decision again.
   alreadyEnforced: boolean;
+  processingAttempt?: number;
 }
 
 export function mergeTags(requestTags: string[], modelTags: string[]): string[] {
@@ -602,9 +604,21 @@ export async function runArticlePipeline(env: Env, input: PipelineInput): Promis
 
     stage = "summarize";
     const summarizeStart = performance.now();
-    const summary = await runSummarizationForMode(mode, env, title, text, input.priorViolations);
+    const canaryGateway = summaryCanaryGateway(env, input);
+    const canary = canaryGateway
+      ? await summarizeCanaryArticle(env.AI, canaryGateway, {
+        title,
+        text,
+        targetBodyChars: parseSummaryBodyTargetChars(env.SUMMARY_BODY_TARGET_CHARS),
+      }, async () => (await tryConsumeSummaryBudget(env.CACHE, env.DAILY_SUMMARY_LIMIT)).ok)
+      : null;
+    const summary = canary?.summary ??
+      await runSummarizationForMode(mode, env, title, text, input.priorViolations);
     logStage(input.id, stage, summarizeStart, {
       mode,
+      ...(canary
+        ? { route: "summary-canary", canaryRunId: canary.runId, model: canary.model }
+        : {}),
       text_chars: text.length,
       informed_retry: Boolean(input.priorViolations),
     });

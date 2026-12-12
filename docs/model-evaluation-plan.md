@@ -216,6 +216,31 @@ Keep the snapshot, source text, replies and reviews in the ignored evaluation di
 usage-based costs as estimates and check actual Gateway usage during any live trial. A live shadow
 trial must preserve the publishing route and record the candidate's success, retry rate and quality.
 
+### Luna production canary
+
+Set `SUMMARY_CANARY_GATEWAY_ID` to a gateway in the Worker's account with payload logging disabled.
+Start with `SUMMARY_CANARY_PERCENT = "5"` in the deployed configuration. The allowed range is 0–10
+percent of article IDs. Only new agent articles on their first queue delivery are eligible. The zero
+default keeps the canary dormant. Routes use the
+[AI binding](https://developers.cloudflare.com/ai-gateway/usage/worker-binding-methods/) and the
+configured gateway's billing credentials.
+
+Luna gets one initial call and one correction or truncation retry. If it still fails, the first
+Haiku 5.5 call uses the existing summary budget reservation. Luna calls and the optional second
+Haiku call each require their own budget slots. Each model gets at most 60 seconds of application
+wait time across its calls. A timed-out binding request can still incur provider usage. A candidate
+result goes through the same faithfulness and publishing checks as any other article.
+
+For each `summary_canary_attempt`, use the `runId`, `role`, and `attempt` fields to match the
+Gateway metadata `trial=clipfeed-summary-canary`, `run`, `role`, and `attempt`. The pipeline summary
+event records `canaryRunId` for the resulting article. Compare validation failures, retries,
+latency, and material errors with the control route. Sum Gateway costs across all attempts for each
+valid article, then reconcile with
+[Unified Billing usage history](https://developers.cloudflare.com/api/ai-gateway/billing/methods/usage-history/).
+Set `SUMMARY_CANARY_PERCENT = "0"` and redeploy to roll back routing for future queue deliveries.
+Roll back if both trial models fail on an eligible article or newly observed material errors make
+the route unsuitable for publication.
+
 Work order: **1 → 2 → 3 and 4 → 5**. The first checkpoint is an HTML report in a browser for five D1
 articles, comparing the baseline with all five candidates, plus a list of errors to add to the
 labels.
