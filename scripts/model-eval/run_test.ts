@@ -1,8 +1,14 @@
-import { assert, assertEquals, assertRejects, assertStringIncludes } from "@std/assert";
+import {
+  assert,
+  assertEquals,
+  assertRejects,
+  assertStringIncludes,
+  assertThrows,
+} from "@std/assert";
 import { FEW_SHOT_EXAMPLE_SUMMARY } from "../../packages/api/src/pipeline/summarize.ts";
 import { type EvalDataset, sha256 } from "./dataset.ts";
 import { models, requestModel } from "./providers.ts";
-import { readReviews, renderReport } from "./report.ts";
+import { combineReportRuns, readReviews, renderReport } from "./report.ts";
 import { runEval } from "./run.ts";
 
 Deno.test("summary eval uses the ClipFeed correction prompt and builds a safe HTML report", async () => {
@@ -54,6 +60,17 @@ Deno.test("summary eval uses the ClipFeed correction prompt and builds a safe HT
   assertStringIncludes(html, "$0.0200");
   assertStringIncludes(html, "Passed after retry");
   assert(!html.includes(source));
+
+  const rerun = {
+    ...run,
+    createdAt: "2026-01-02T00:00:00Z",
+    cases: [{ ...run.cases[0], attempts: run.cases[0].attempts.slice(1) }],
+  };
+  const combined = combineReportRuns(run, [rerun]);
+  assertEquals(combined.cases, rerun.cases);
+  assertEquals(combined.modelRunDates?.[id], rerun.createdAt);
+  assertThrows(() => combineReportRuns(run, [{ ...rerun, promptSha256: "different" }]));
+  assertThrows(() => combineReportRuns(run, [{ ...rerun, cases: [] }]));
 });
 
 Deno.test("five eval models use supported Cloudflare Gateway protocols and private payload logs", async () => {

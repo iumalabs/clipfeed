@@ -43,6 +43,7 @@ export interface EvalRun {
   inputCapAppliedTo: number;
   models: Model[];
   cases: EvalCase[];
+  modelRunDates?: Record<string, string>;
 }
 
 function parse(raw: string, language: Language): { summary?: Summary; violations?: string[] } {

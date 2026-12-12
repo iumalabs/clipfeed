@@ -13,6 +13,47 @@ function caseKey(row: Pick<EvalCase, "articleId" | "modelId" | "language">): str
   return JSON.stringify([row.articleId, row.modelId, row.language]);
 }
 
+export function combineReportRuns(base: EvalRun, reruns: EvalRun[]): EvalRun {
+  const models = new Map(base.models.map((model) => [model.id, model]));
+  const cases = new Map(base.cases.map((row) => [caseKey(row), row]));
+  const modelRunDates = { ...base.modelRunDates };
+  const replaced = new Set<string>();
+  for (const run of reruns) {
+    if (
+      run.promptSha256 !== base.promptSha256 || run.tokenBudget !== base.tokenBudget ||
+      run.maxInputChars !== base.maxInputChars ||
+      JSON.stringify(run.dataset) !== JSON.stringify(base.dataset)
+    ) {
+      throw new Error("Reruns must use the same dataset snapshot and prompt settings.");
+    }
+    const routes = new Set(run.models.map((model) => model.id));
+    const expected = new Set(
+      base.cases.filter((row) => routes.has(row.modelId)).map(caseKey),
+    );
+    const actual = new Set(run.cases.map(caseKey));
+    if (
+      !routes.size || routes.size !== run.models.length || actual.size !== run.cases.length ||
+      !expected.size || actual.size !== expected.size || ![...actual].every((key) =>
+        expected.has(key)
+      )
+    ) {
+      throw new Error(
+        "A rerun must replace all cases for its models on the same articles and languages.",
+      );
+    }
+    for (const model of run.models) {
+      if (!models.has(model.id) || replaced.has(model.id)) {
+        throw new Error("Each rerun model must appear in the original report and only one rerun.");
+      }
+      replaced.add(model.id);
+      models.set(model.id, model);
+      modelRunDates[model.id] = run.modelRunDates?.[model.id] ?? run.createdAt;
+    }
+    for (const row of run.cases) cases.set(caseKey(row), row);
+  }
+  return { ...base, models: [...models.values()], cases: [...cases.values()], modelRunDates };
+}
+
 export function readReviews(value: unknown, run: EvalRun): Map<string, Review> {
   if (!Array.isArray(value)) throw new Error("Reviews must be an array.");
   const reviews = new Map<string, Review>();
@@ -126,13 +167,15 @@ export function renderReport(run: EvalRun, reviews = new Map<string, Review>()):
         escape(model.name)
       }</th><td>${entries.length}</td><td>${item.firstPass}</td><td>${item.accepted}</td><td>${
         baseline.length && model.id !== baselineId ? (delta > 0 ? "+" : "") + delta : "—"
-      }</td><td>${item.errors}</td><td>${item.checked}</td><td>${item.covered}</td><td>${item.factErrors}</td><td>${
+      }</td><td>${item.errors}</td><td>${
+        item.accepted ? `${item.checked}/${item.accepted}` : "—"
+      }</td><td>${item.covered}</td><td>${item.factErrors}</td><td>${
         item.medianSeconds?.toFixed(1) ?? "—"
       }</td><td>${usd(item.costPerAccepted)}</td></tr>`;
     }).join("");
     return `<h3>${
       language === "ru" ? "Russian summaries" : "English summaries"
-    }</h3><div class="scroll"><table><thead><tr><th>Model</th><th>Cases</th><th>First pass</th><th>Valid</th><th>Δ vs. Haiku 5.5</th><th>Failures</th><th>Manually reviewed</th><th>Facts</th><th>Fact errors</th><th>Median, s</th><th>Cost per valid summary</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    }</h3><div class="scroll"><table><thead><tr><th>Model</th><th>Cases</th><th>First pass</th><th>Valid</th><th>Δ vs. Haiku 5.5</th><th>Request failures</th><th>Reviewed / Valid</th><th>Facts</th><th>Fact errors</th><th>Median, s</th><th>Cost per valid summary</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }).join("");
   const articles = run.dataset.articles.map((article, index) => {
     const cards = run.cases.filter((row) => row.articleId === article.id).map((row) => {
@@ -191,9 +234,9 @@ export function renderReport(run: EvalRun, reviews = new Map<string, Review>()):
     `<li><a href="#article-${index + 1}">${escape(article.title)}</a></li>`
   ).join("");
   const requestParameters = run.models.map((model) =>
-    `<li>${escape(model.id)} · ${escape(model.provider)} · ${escape(model.protocol)}${
-      model.options ? ` · ${escape(JSON.stringify(model.options))}` : ""
-    }</li>`
+    `<li>${escape(model.id)} · ${escape(model.provider)} · ${escape(model.protocol)} · ${
+      escape(run.modelRunDates?.[model.id] ?? run.createdAt)
+    }${model.options ? ` · ${escape(JSON.stringify(model.options))}` : ""}</li>`
   ).join("");
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -205,7 +248,7 @@ body{margin:0;background:Canvas;color:CanvasText;font:1rem/1.55 system-ui,sans-s
     escape(run.dataset.version)
   } · ${run.dataset.articles.length} articles · ${escape(run.createdAt)}</p></header>
 <nav aria-label="Report sections"><a href="#comparison">Comparison</a><a href="#cases">Articles</a><a href="#run">Run details</a></nav>
-<section id="comparison"><h2>Results by model</h2>${sections}<p class="muted">Cost is estimated from standard rates and tokens across all attempts. A dash means there is not enough data to calculate it.</p></section>
+<section id="comparison"><h2>Results by model</h2>${sections}<p class="muted">Fact coverage and factual errors are measured only on reviewed summaries. Cost is estimated from standard rates and tokens across all attempts. A dash indicates unavailable data.</p></section>
 <section id="cases"><h2>Article review</h2><details><summary>Article list</summary><ol>${articleLinks}</ol></details><form id="filters"><label>Model<select name="model"><option value="">All</option>${modelOptions}</select></label><label>Language<select name="language"><option value="">All</option><option value="ru">RU</option><option value="en">EN</option></select></label><label>Result<select name="status"><option value="">All</option>${resultOptions}</select></label></form><p id="empty" hidden>No cases match these filters.</p>${articles}</section>
 <section id="run"><h2>Run details</h2><dl><dt>Prompt hash</dt><dd>${
     escape(run.promptSha256)
