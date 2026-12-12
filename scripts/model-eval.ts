@@ -8,7 +8,7 @@ import {
   sampleFaithfulnessShadow,
 } from "./model-eval/faithfulness-shadow.ts";
 import { renderFaithfulnessShadowReport } from "./model-eval/faithfulness-shadow-report.ts";
-import { readReviews, renderReport } from "./model-eval/report.ts";
+import { combineReportRuns, readReviews, renderReport } from "./model-eval/report.ts";
 import { type EvalRun, type Language, runEval } from "./model-eval/run.ts";
 import { sampleRankerCandidates, validateRankerDataset } from "./model-eval/ranker-dataset.ts";
 import { renderRankerReport } from "./model-eval/ranker-report.ts";
@@ -44,6 +44,15 @@ async function writePrivate(
 ): Promise<void> {
   await Deno.mkdir(dirname(path), { recursive: true, mode: 0o700 });
   await Deno.writeTextFile(path, content, { createNew: !overwrite, mode: 0o600 });
+}
+
+async function readSummaryRun(path: string): Promise<EvalRun> {
+  const value = object(JSON.parse(await Deno.readTextFile(path)));
+  if (value.version !== 1 || !Array.isArray(value.models) || !Array.isArray(value.cases)) {
+    throw new Error("Expected a version 1 ClipFeed report.");
+  }
+  await readDataset(value.dataset);
+  return value as unknown as EvalRun;
 }
 
 async function main(args: string[]): Promise<void> {
@@ -149,21 +158,41 @@ async function main(args: string[]): Promise<void> {
     return;
   }
   if (command === "report") {
-    const flags = options(rest, ["--input", "--out", "--reviews"]);
+    const flags = options(rest, [
+      "--input",
+      "--out",
+      "--reviews",
+      "--models",
+      "--reruns",
+      "--out-json",
+    ]);
     const input = flags.get("--input");
     if (!input) throw new Error("Provide --input pointing to report.json.");
-    const value = object(JSON.parse(await Deno.readTextFile(input)));
-    if (value.version !== 1 || !Array.isArray(value.models) || !Array.isArray(value.cases)) {
-      throw new Error("Expected a version 1 ClipFeed report.");
-    }
-    await readDataset(value.dataset);
-    const run = value as unknown as EvalRun;
+    const runPaths = flags.get("--reruns")?.split(",") ?? [];
+    const [base, ...reruns] = await Promise.all([input, ...runPaths].map(readSummaryRun));
+    const run = reruns.length ? combineReportRuns(base, reruns) : base;
     const reviewPath = flags.get("--reviews");
     const reviews = reviewPath
       ? readReviews(JSON.parse(await Deno.readTextFile(reviewPath)), run)
       : undefined;
+    const modelIds = flags.get("--models")?.split(",");
+    const selected = modelIds ? new Set(modelIds) : undefined;
+    const report = selected
+      ? {
+        ...run,
+        models: run.models.filter((model) => selected.has(model.id)),
+        cases: run.cases.filter((row) => selected.has(row.modelId)),
+      }
+      : run;
+    if (
+      selected && (selected.size !== modelIds?.length || report.models.length !== selected.size)
+    ) {
+      throw new Error("Unknown or duplicate model ID in this saved report.");
+    }
     const path = flags.get("--out") ?? join(dirname(input), "report.rebuilt.html");
-    await writePrivate(path, renderReport(run, reviews));
+    const jsonPath = flags.get("--out-json");
+    if (jsonPath) await writePrivate(jsonPath, JSON.stringify(report, null, 2) + "\n");
+    await writePrivate(path, renderReport(report, reviews));
     console.log(`Report saved to ${path}`);
     return;
   }
@@ -270,7 +299,7 @@ async function main(args: string[]): Promise<void> {
         "deno task eval:models ranker-run [--dataset path] [--out-dir directory]\n" +
         "deno task eval:models ranker-report --input path/to/report.json [--reviews path] [--out path]\n" +
         "deno task eval:models run [--dataset path] [--out-dir directory] [--languages ru,en] [--split pilot] [--models id,id]\n" +
-        "deno task eval:models report --input path/to/report.json [--reviews path] [--out path]\n" +
+        "deno task eval:models report --input path/to/report.json [--reruns path,path] [--reviews path] [--models id,id] [--out-json path] [--out path]\n" +
         "deno task eval:models faithfulness-run [--dataset path] [--split pilot] [--models id,id] [--out-dir directory]\n" +
         "deno task eval:models faithfulness-shadow [--size 10] [--days 30] [--out-dir directory]\n" +
         "deno task eval:models faithfulness-shadow-report --input path/to/responses.json [--out path]\n" +

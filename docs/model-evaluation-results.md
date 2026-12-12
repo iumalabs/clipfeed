@@ -4,12 +4,12 @@ Status: preliminary. No production model change is recommended from these small 
 
 ## Model decisions
 
-| Role                | Decision                                                                                       | Evidence and next gate                                                                                                                                                                                                               |
-| ------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Summary generation  | Defer a production route change. Use Haiku 5.5 as the only Haiku reference in new evaluations. | The first pilot covered ten cases per model. Quality and token-based costs are preliminary; actual billed cost and agreed rollout thresholds are unavailable. Luna and Kimi could not be measured through the current Gateway setup. |
-| Source verification | Keep the current Llama judge.                                                                  | The 30-claim holdout is small, includes one post-run adjudication, and has an unresolved temporal-policy example. The recent D1 replay is agreement-only and is not live shadow traffic or gold-label accuracy.                      |
-| Article ranking     | Defer a model decision.                                                                        | Only one 99-candidate snapshot has been run and none of its candidates have human relevance/topic labels. Haiku 5.5 hit its output cap and used the existing fallback.                                                               |
-| Billing comparison  | Defer cost-based selection.                                                                    | The runner has token-based estimates, not invoice data. The current Wrangler OAuth session cannot read AI Gateway billing metadata.                                                                                                  |
+| Role                | Decision                                                                   | Evidence and next gate                                                                                                                                                                                               |
+| ------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Summary generation  | Advance GPT-6 Luna to a larger evaluation. Use Haiku 5.5 as the reference. | Luna passed 10/10 cases with retries and had the lowest median latency on the five-article pilot. Kimi reached the request deadline on nine cases. Actual billing and evaluation on more articles are still pending. |
+| Source verification | Keep the current Llama judge.                                              | The 30-claim holdout is small, includes one post-run adjudication, and has an unresolved temporal-policy example. The recent D1 replay is agreement-only and is not live shadow traffic or gold-label accuracy.      |
+| Article ranking     | Defer a model decision.                                                    | Only one 99-candidate snapshot has been run and none of its candidates have human relevance/topic labels. Haiku 5.5 hit its output cap and used the existing fallback.                                               |
+| Billing comparison  | Defer cost-based selection.                                                | The runner has token-based estimates, not invoice data. The current Wrangler OAuth session cannot read AI Gateway billing metadata.                                                                                  |
 
 No replacement has been accepted, so no staged rollout or rollback was executed. Production
 configuration remains unchanged. The current `SUMMARY_MODEL` in `wrangler.toml` is still the legacy
@@ -21,6 +21,43 @@ then-current production baseline. It is historical evidence only. New evaluation
 as the Haiku reference and no longer include Haiku 4.5.
 
 ## Summary generation
+
+### Follow-up after funding AI Gateway
+
+After the account added Unified Billing credits, GPT-6 Luna and Kimi K3.1 Pro ran on the same five
+D1 articles, in Russian and English, with the original prompts and attempt limits. A separate short
+request to Kimi returned HTTP 200. During the full Kimi pilot, one request completed in 101.5
+seconds and the other nine hit the runner's 120-second deadline. Cost per valid Kimi summary remains
+unknown because the timed-out requests returned no usage. The completed Kimi request had a catalog
+estimate of $0.03319.
+
+| Model               | Valid first pass | Valid with retry | Reviewed | Required facts covered | Material errors | Median case latency | Estimated cost per valid summary |
+| ------------------- | ---------------: | ---------------: | -------: | ---------------------: | --------------: | ------------------: | -------------------------------: |
+| Haiku 5.5           |             9/10 |            10/10 |    10/10 |                  25/30 |               4 |             12.84 s |                         $0.00158 |
+| Gemma 4             |             8/10 |             8/10 |      8/8 |                  14/24 |               9 |             12.94 s |                         $0.00052 |
+| DeepSeek V4.1 Flash |             6/10 |             9/10 |      9/9 |                  24/27 |               2 |             21.93 s |                         $0.00646 |
+| GPT-6 Luna          |             7/10 |            10/10 |    10/10 |                  27/30 |               1 |              6.46 s |                         $0.00075 |
+| Kimi K3.1 Pro       |             1/10 |             1/10 |      1/1 |                    3/3 |               0 |            120.00 s |                      Unavailable |
+
+The assistant reviewed all 38 valid outputs against the source and the three required facts per
+article. Each error count represents an individual factual error, and coverage counts cover only
+summaries that passed validation. Independent review and measured invoice data are pending. Luna
+needed three corrective retries and is the leading candidate for the next pilot. Kimi's completed
+case is insufficient for a quality comparison.
+
+The private results are in `.clipfeed-eval/cl114-reviewed/`. Rebuild the report from the combined
+JSON and review file without model calls:
+
+```sh
+deno task eval:models report \
+  --input .clipfeed-eval/cl114-reviewed/report.json \
+  --reviews .clipfeed-eval/cl114-reviewed/reviews.json
+```
+
+Use `report --reruns path,path` to replace complete model batches on the same dataset and prompt.
+Use `--models id,id` to select the models shown and `--out-json path` to save the combined run.
+
+### Initial pilot
 
 The five-article D1 pilot ran each candidate in Russian and English, for ten cases per model. The
 report contains 60 cases across the six planned models. GPT-6 Luna and Kimi K3.1 Pro returned HTTP
@@ -166,8 +203,8 @@ deno task eval:models ranker-report --input .clipfeed-eval/ranker-haiku-5.5/repo
 
 ## Next steps
 
-1. Check AI Gateway credits and OpenAI/Moonshot provider access, then rerun GPT-6 Luna and Kimi K3.1
-   Pro on the same pilot snapshot.
+1. Evaluate Luna on a larger reserved sample. Check whether Kimi can satisfy the request deadline
+   with a supported configuration before expanding its evaluation.
 2. Adjudicate the two highlighted holdout items and collect another independently labeled holdout
    sample before making a model-selection decision. Do not use holdout examples to tune prompts or
    thresholds.
