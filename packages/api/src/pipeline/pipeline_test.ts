@@ -4,6 +4,7 @@ import { assert, assertEquals } from "@std/assert";
 import { resolvePriorViolations, runArticlePipeline, runResummarization } from "./pipeline.ts";
 import { FakeD1 } from "../testing/fake_d1.ts";
 import { readSummaryBudgetUsage } from "./cost-guard.ts";
+import { CLEF_FLASH_JUDGE_MODEL } from "./faithfulness.ts";
 import { insertPendingArticle } from "../articles/db.ts";
 import type { AddedVia } from "@clipfeed/shared/types";
 
@@ -923,7 +924,7 @@ Deno.test("runArticlePipeline: judge says 'fail', FAITHFULNESS_ENFORCE=false (de
   }
 });
 
-Deno.test("runArticlePipeline: FAITHFULNESS_ENFORCE=true, first judge fails, retry summarize+reverify passes -> 'ready'", async () => {
+Deno.test("runArticlePipeline: a Clef contradiction triggers regeneration and a passing recheck", async () => {
   const originalFetch = globalThis.fetch;
   let fetchCalls = 0;
   globalThis.fetch = (() => {
@@ -936,10 +937,21 @@ Deno.test("runArticlePipeline: FAITHFULNESS_ENFORCE=true, first judge fails, ret
     const env = makePipelineEnv({
       DB: db as unknown as D1Database,
       FAITHFULNESS_ENFORCE: "true",
-      AI: fakeGatewayWithJudge(() => {
-        aiCalls += 1;
-        return Promise.resolve(judgeResponse(aiCalls === 1 ? "contradicted" : "supported"));
-      }),
+      FAITHFULNESS_JUDGE_MODEL: CLEF_FLASH_JUDGE_MODEL,
+      AI: {
+        run(model, input, options) {
+          if (model !== CLEF_FLASH_JUDGE_MODEL) return fakeGatewayAi.run(model, input, options);
+          assertEquals(options, undefined);
+          aiCalls += 1;
+          const keys = Object.keys((input as { questions: Record<string, unknown> }).questions);
+          return Promise.resolve({
+            answers: Object.fromEntries(keys.map((key) => [
+              key,
+              { choice: aiCalls === 1 && key === "c1" ? "contradicted" : "supported" },
+            ])),
+          });
+        },
+      },
     });
     await runArticlePipeline(env, {
       id: "p-faith-enforce-pass",

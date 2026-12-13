@@ -1,5 +1,6 @@
 import "./env.d.ts";
-import { fakeGatewayAi, fakeGatewayWithJudge } from "./testing/fake_gateway.ts";
+import { fakeGatewayAi } from "./testing/fake_gateway.ts";
+import { CLEF_FLASH_JUDGE_MODEL } from "./pipeline/faithfulness.ts";
 import { assertEquals } from "@std/assert";
 import { app } from "./index.ts";
 import { FakeD1 } from "./testing/fake_d1.ts";
@@ -1325,16 +1326,21 @@ Deno.test("POST /api/admin/articles/:id/reverify: 409 for an article with no sto
   assertEquals(res.status, 409);
 });
 
-Deno.test("POST /api/admin/articles/:id/reverify: 202 for a ready article, re-runs the judge and writes only the faithfulness columns", async () => {
+Deno.test("POST /api/admin/articles/:id/reverify calls Clef and updates only faithfulness for a ready article", async () => {
+  let judgeCalls = 0;
   const { env, authHeaders } = await makeOwnerContext({
-    AI: fakeGatewayWithJudge(() =>
-      Promise.resolve({
-        response: JSON.stringify({
-          claims: [{ i: 1, verdict: "supported", evidence: "x" }],
-          notes: "",
-        }),
-      })
-    ),
+    FAITHFULNESS_JUDGE_MODEL: CLEF_FLASH_JUDGE_MODEL,
+    AI: {
+      run(model, input, options) {
+        if (model !== CLEF_FLASH_JUDGE_MODEL) return fakeGatewayAi.run(model, input, options);
+        assertEquals(options, undefined);
+        judgeCalls += 1;
+        const keys = Object.keys((input as { questions: Record<string, unknown> }).questions);
+        return Promise.resolve({
+          answers: Object.fromEntries(keys.map((key) => [key, { choice: "supported" }])),
+        });
+      },
+    },
   });
   const ctx = makeExecutionContext();
 
@@ -1369,6 +1375,7 @@ Deno.test("POST /api/admin/articles/:id/reverify: 202 for a ready article, re-ru
   await ctx.settle();
 
   const row = rowsOf().find((r) => r.id === readyId)!;
+  assertEquals(judgeCalls, 2);
   assertEquals(row.faithfulness_verdict, "pass");
   assertEquals(row.status, "ready"); // reverify never changes status
   assertEquals(row.summary_json, beforeSummaryJson); // nor the summary itself

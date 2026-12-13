@@ -6,6 +6,7 @@ import {
   buildFaithfulnessClaims,
   buildFaithfulnessJudgePrompt,
   buildFaithfulnessRetryViolations,
+  CLEF_FLASH_JUDGE_MODEL,
   DEFAULT_FAITHFULNESS_JUDGE_MODEL,
   incrementFaithfulnessCallCounter,
   parseFaithfulnessCheckEnabled,
@@ -314,6 +315,84 @@ Deno.test("runFaithfulnessCheck: valid first response parses and aggregates, no 
   });
   assertEquals(result.verdict, "pass");
   assert("claims" in result.json);
+});
+
+Deno.test("runFaithfulnessCheck: Clef uses Standard billing and maps structured decisions to claim indices", async () => {
+  const summary = { ...SUMMARY, bullets_ru: ["one", "two"], body_ru: [] };
+  let calls = 0;
+  const ai: Ai = {
+    run(model, input, options) {
+      calls += 1;
+      assertEquals(model, CLEF_FLASH_JUDGE_MODEL);
+      assertEquals(options, undefined);
+      const request = input as { model: string; state: string; questions: Record<string, unknown> };
+      assertEquals(request.model, "clef-flash");
+      assertEquals(request.state, "source");
+      assertEquals(Object.keys(request.questions), ["c1", "c2", "c3"]);
+      const question = request.questions.c2 as { type: string; instructions: string };
+      assertEquals(question.type, "choice");
+      assert(question.instructions.endsWith("Claim: one"));
+      return Promise.resolve({
+        answers: {
+          c3: { choice: "supported" },
+          c1: { choice: "unsupported" },
+          c2: { choice: "contradicted" },
+        },
+      });
+    },
+  };
+  const result = await runFaithfulnessCheck(
+    ai,
+    CLEF_FLASH_JUDGE_MODEL,
+    "source",
+    summary,
+    undefined,
+    "unified-gateway",
+  );
+  assertEquals(calls, 1);
+  assertEquals(result.verdict, "fail");
+  assertEquals(result.counts, { supported: 1, unsupported: 1, contradicted: 1 });
+  assertEquals(result.json, {
+    claims: [
+      { i: 1, verdict: "unsupported", evidence: "" },
+      { i: 2, verdict: "contradicted", evidence: "" },
+      { i: 3, verdict: "supported", evidence: "" },
+    ],
+    notes: "",
+  });
+});
+
+Deno.test("runFaithfulnessCheck: Clef retries an incomplete response and accepts a complete retry", async () => {
+  const result = await runFaithfulnessCheck(
+    fakeAi([
+      { answers: { c2: { choice: "contradicted" } } },
+      { answers: { c1: { choice: "supported" } } },
+    ]),
+    CLEF_FLASH_JUDGE_MODEL,
+    "source",
+    { ...SUMMARY, bullets_ru: [], body_ru: [] },
+  );
+  assertEquals(result.verdict, "pass");
+});
+
+Deno.test("runFaithfulnessCheck: Clef returns no verdict after a failed call and an invalid retry", async () => {
+  let calls = 0;
+  const ai: Ai = {
+    run() {
+      calls += 1;
+      if (calls === 1) return Promise.reject(new Error("inference unavailable"));
+      return Promise.resolve({ answers: { c1: { choice: "unknown" } } });
+    },
+  };
+  const result = await runFaithfulnessCheck(
+    ai,
+    CLEF_FLASH_JUDGE_MODEL,
+    "source",
+    { ...SUMMARY, bullets_ru: [], body_ru: [] },
+  );
+  assertEquals(calls, 2);
+  assertEquals(result.verdict, null);
+  assertEquals(result.json, { error: "judge unparseable" });
 });
 
 Deno.test("runFaithfulnessCheck: unparseable first response retries once with a corrective message and uses that result", async () => {

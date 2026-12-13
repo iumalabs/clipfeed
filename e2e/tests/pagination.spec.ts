@@ -50,6 +50,11 @@ test("today+yesterday fully load, Earlier's count is the true total from the sta
   await page.locator(".tag-pill", { hasText: PAGINATION_TAG }).first().click();
   await expect(page.locator(".filter-chip")).toContainText(PAGINATION_TAG);
 
+  // The chip updates before the filtered pages load. Wait for the filtered
+  // Today count and the boundary page before opening Earlier.
+  await expect(page.locator("#feed-section-today .feed-section-count")).toHaveText("20");
+  await expect(page.locator("#feed-section-yesterday .feed-section-count")).toHaveText("30");
+
   await page.locator("#feed-section-earlier .feed-section-header").click();
   // Task 51 regression: the count is the true total from the very first
   // render (20, this fixture group's own "earlier" row count) — the
