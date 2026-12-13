@@ -1462,6 +1462,7 @@ Deno.test("POST /api/admin/articles/:id/translate: a Luna failure falls back to 
   assertEquals(beforeReady.summary_json.title_en, undefined);
 
   const calls: unknown[] = [];
+  let scoutFormat: unknown;
   env.AI = {
     run(model, input, options) {
       calls.push([
@@ -1469,9 +1470,9 @@ Deno.test("POST /api/admin/articles/:id/translate: a Luna failure falls back to 
         options?.gateway.metadata?.route,
         JSON.stringify(input).includes("Hello world"),
       ]);
-      return model === LUNA_MODEL
-        ? Promise.reject(new Error("Luna unavailable"))
-        : Promise.resolve({ response: JSON.stringify(VALID_SUMMARY) });
+      if (model === LUNA_MODEL) return Promise.reject(new Error("Luna unavailable"));
+      scoutFormat = (input as { response_format?: unknown }).response_format;
+      return Promise.resolve({ response: VALID_SUMMARY });
     },
   };
   const originalFetch = globalThis.fetch;
@@ -1495,6 +1496,9 @@ Deno.test("POST /api/admin/articles/:id/translate: a Luna failure falls back to 
   }
 
   assertEquals(calls, [[LUNA_MODEL, "translation", true], [SCOUT_MODEL, undefined, true]]);
+  const format = scoutFormat as { type: string; json_schema: { required: string[] } };
+  assertEquals(format.type, "json_schema");
+  assertEquals(format.json_schema.required, ["title_en", "tldr_en", "body_en", "bullets_en"]);
 
   const translated = await (
     await app.request(`/api/admin/articles/${created.id}`, { headers: authHeaders }, env, ctx.ctx)

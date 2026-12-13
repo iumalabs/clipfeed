@@ -9,6 +9,7 @@ import {
   buildUserMessage,
   correctiveValidationMessage,
   deriveSummarySpec,
+  ENGLISH_RESPONSE_SCHEMA,
   type EnglishFields,
   MAX_TRUNCATION_RETRY_TOKENS,
   parseEnglishJsonWithDiagnostics,
@@ -100,7 +101,13 @@ async function generateWithFallback<T>(
               role,
               attempt,
             })
-            : requestScoutText(env.AI, system, message, maxTokens),
+            : requestScoutText(
+              env.AI,
+              system,
+              message,
+              maxTokens,
+              route === "translation" ? ENGLISH_RESPONSE_SCHEMA : undefined,
+            ),
           timeout,
           TIMEOUT,
         );

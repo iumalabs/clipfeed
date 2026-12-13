@@ -72,12 +72,19 @@ export async function requestGatewayText(
   return parseTextReply(result, responses ? "responses" : anthropic ? "messages" : "chat");
 }
 
-export async function requestScoutText(ai: Ai, system: string, user: string, maxTokens: number) {
+export async function requestScoutText(
+  ai: Ai,
+  system: string,
+  user: string,
+  maxTokens: number,
+  schema?: Record<string, unknown>,
+) {
   // Omitting the Gateway option uses Workers AI Standard Billing and its
   // daily neuron allowance, independently of the configured Gateway's mode.
   const result = await ai.run(SCOUT_MODEL, {
     messages: [{ role: "system", content: system }, { role: "user", content: user }],
     max_tokens: maxTokens,
+    ...(schema ? { response_format: { type: "json_schema", json_schema: schema } } : {}),
   });
   return parseTextReply(result, "chat");
 }
