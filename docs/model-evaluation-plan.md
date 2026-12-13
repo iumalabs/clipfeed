@@ -260,23 +260,23 @@ trial must preserve the publishing route and record the candidate's success, ret
 
 ### Verify the Luna production rollout
 
-This rollout replaces the former 5% canary. GPT-6 Luna handles agent summaries, redelivery,
-resummarization, and faithfulness regeneration. Haiku 5.5 is reserved as fallback for each
-generation, or used first when only one slot remains. Each model has a 60-second application
-deadline across at most two calls. Every attempted inference counts against the UTC summary budget;
-a successful Luna response returns the unused fallback reservation. Existing faithfulness and
-publishing checks still apply.
+GPT-6 Luna handles all RU and EN summaries, including redelivery, resummarization, and faithfulness
+regeneration. Llama 4 Scout is the only fallback. Each model has a 60-second application deadline
+across at most two calls. When only one slot remains, Luna runs once. Every attempted inference
+counts against the UTC summary budget; a successful Luna response returns the unused fallback
+reservation. Existing faithfulness and publishing checks still apply.
 
 1. Verify that `CF_AI_GATEWAY_ID` names an authenticated Gateway with no stored provider keys,
    `byok_only=false`, and `workers_ai_billing_mode=unified`. Provider keys in requests or in
    [Gateway BYOK](https://developers.cloudflare.com/ai-gateway/features/unified-billing/#credential-precedence)
    take precedence over credits.
-2. After the production CI deployment, verify the active Worker version and check a successful agent
-   summary, fallback, ranking, source verification, embeddings and evaluation. Gateway logs have
-   `app=clipfeed` and a `route` marker. Summary attempts add `run`, `role` and `attempt`, which
-   match Worker `summary_route_attempt` events. Third-party calls should show `wholesale=true` and
-   no `byok`; verify the Workers AI charge against Gateway billing and recorded model usage. Payload
-   logging should be disabled.
+2. After the production CI deployment, verify the active Worker version and check successful Luna
+   and Scout runs, including the fact-check verdict on fallback. Gateway logs have `app=clipfeed`
+   and a `route` marker. Luna logs include `wholesale=true`, no `byok`, and `run`, `role` and
+   `attempt` to match Worker `summary_route_attempt` events. Scout uses the native AI binding
+   without Gateway options; verify its Standard Billing usage in Workers AI analytics and its slot
+   in the D1 budget. Ranking, judging, embeddings and the evaluator still use the Unified Billing
+   Gateway.
 3. After confirming traffic has moved away from the old Gateway, remove the ClipFeed Anthropic
    provider configuration and any remaining app or CI secret used to pass that provider key. Keep
    Cloudflare authentication and deployment tokens. For a rollback, use a version or fix that still

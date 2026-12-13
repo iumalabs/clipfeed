@@ -13,8 +13,8 @@
 [![Last commit](https://img.shields.io/github/last-commit/iumalabs/clipfeed)](https://github.com/iumalabs/clipfeed/commits/main)
 
 A personal article-digest web app. Save articles (via a Chrome extension, Telegram, or an automated
-agent); the backend extracts text and generates Russian + English AI summaries through Cloudflare AI
-Gateway Unified Billing. A minimalist SPA shows them as a Medium-like single-column feed.
+agent); the backend extracts text and generates Russian + English summaries with GPT-6 Luna and
+Llama 4 Scout. A minimalist SPA shows them as a Medium-like single-column feed.
 
 Runs as a single Cloudflare Worker (Workers Static Assets) serving both the JSON API (Hono) and the
 SPA. Storage is Cloudflare D1 + KV. Deno is the task runner, formatter, linter, and test runner;
@@ -149,18 +149,16 @@ default.
 
 ## Model routing
 
-The Worker sends summaries, ranking, source verification, and embeddings through its `AI` binding to
-`CF_AI_GATEWAY_ID`. Use an authenticated Gateway with Unified Billing credits, Workers AI billing
-set to **Unified billing**, and no stored provider keys. Cloudflare resolves caller and stored
-provider keys ahead of Unified Billing. See [Deploy your own (fork)](#deploy-your-own-fork).
+All Russian and English summaries use GPT-6 Luna through AI Gateway Unified Billing. This includes
+manual and agent saves, queue redelivery, resummarization, and regeneration after a failed source
+check. A timeout, provider error, or failed validation after the allowed retry switches to Llama 4
+Scout. Scout uses the `AI` binding directly with Workers AI Standard Billing, which can draw on the
+daily free neuron allowance. With only one call left, Luna runs once.
 
-- Agent articles use GPT-6 Luna, with Claude Haiku 5.5 on timeout, provider failure, or an exhausted
-  validation retry. The route also handles queue redelivery, resummarization, and regeneration after
-  a failed source check. If only one call is available, use Haiku 5.5 first.
-- Other articles use `SUMMARY_MODEL` (`anthropic/claude-haiku-4.5` by default). `RANK_MODEL`
-  configures ranking separately and inherits `SUMMARY_MODEL` when blank.
-- Gateway requests omit provider credentials and disable payload logging. Request metadata names the
-  ClipFeed role so accountants can match Gateway usage to Worker events.
+`CF_AI_GATEWAY_ID` selects the authenticated Gateway used for Luna, ranking, source verification,
+and embeddings. Use Unified Billing credits, Workers AI billing set to **Unified billing**, and no
+stored provider keys. Gateway requests omit provider credentials and disable payload logging.
+`RANK_MODEL` configures ranking independently. See [Deploy your own (fork)](#deploy-your-own-fork).
 
 ### Validation profiles
 
@@ -682,10 +680,9 @@ is tied to a specific account, domain, or Access team.
    access. There is no provider credential to configure. For existing deployments, verify the new
    Worker before deleting an old provider key or BYOK configuration. Keep Cloudflare tokens.
 
-   Set `SUMMARY_MODEL` for non-agent summaries, and `RANK_MODEL` for ranking (blank inherits
-   `SUMMARY_MODEL`). Use model IDs from the Cloudflare catalog, such as
-   `anthropic/claude-haiku-4.5`. `PENDING_TIMEOUT_MIN` and `QUEUE_WAIT_TIMEOUT_MIN` bound in-flight
-   and queued articles.
+   Scout uses Standard Billing through the AI binding without a Gateway setting. Set `RANK_MODEL`
+   for ranking using a model ID from the Cloudflare catalog. `PENDING_TIMEOUT_MIN` and
+   `QUEUE_WAIT_TIMEOUT_MIN` bound in-flight and queued articles.
 4. `deno task deploy`.
 5. **`workers_dev = false`** in `wrangler.toml` means your Worker does **not** get a `*.workers.dev`
    URL by default after this deploy — attach a custom domain first (Workers & Pages → your Worker →
@@ -1535,7 +1532,7 @@ indexes one language's bullets against the other's; `renderSummaryMarkdown` and 
 
 **`DAILY_SUMMARY_LIMIT`** (default `80`) caps individual summary-model requests per UTC day. Initial
 summaries, retries, fallback, faithfulness regeneration and on-demand English generation all count.
-Ranking, judging and embeddings have separate usage. D1 reserves the initial Luna and Haiku fallback
+Ranking, judging and embeddings have separate usage. D1 reserves the initial Luna and Scout fallback
 slots together; a successful Luna response releases the unused fallback slot. A timed-out request
 still counts because the provider may have processed it.
 

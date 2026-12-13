@@ -1037,6 +1037,17 @@ const EN_STRING_FIELDS = ["title_en", "tldr_en"] as const;
 const EN_ARRAY_FIELDS = ["body_en", "bullets_en"] as const;
 const ALL_EN_FIELDS: readonly string[] = [...EN_STRING_FIELDS, ...EN_ARRAY_FIELDS];
 
+export const ENGLISH_RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    title_en: { type: "string" },
+    tldr_en: { type: "string" },
+    body_en: { type: "array", items: { type: "string" } },
+    bullets_en: { type: "array", items: { type: "string" } },
+  },
+  required: ALL_EN_FIELDS,
+};
+
 interface EnglishShapeCheckResult {
   value: EnglishFields | null;
   missingFields: string[];

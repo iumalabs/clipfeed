@@ -990,7 +990,7 @@ Deno.test("runArticlePipeline: FAITHFULNESS_ENFORCE=true, retry still fails, own
   }
 });
 
-Deno.test("runArticlePipeline: FAITHFULNESS_ENFORCE=true, retry still fails, agent-added -> permanent 'failed' + archived, faithfulness_enforced_at set", async () => {
+Deno.test("runArticlePipeline: Scout fallback and Luna regeneration both fail the judge, so the agent article is archived", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (() => Promise.resolve(anthropicSuccessResponse())) as typeof fetch;
   try {
@@ -1004,6 +1004,10 @@ Deno.test("runArticlePipeline: FAITHFULNESS_ENFORCE=true, retry still fails, age
         run(model, input, options) {
           const route = options?.gateway.metadata?.route;
           if (route !== "faithfulness") summaryCalls.push([model, route]);
+          if (route === "summary") return Promise.reject(new Error("Luna unavailable"));
+          if (model === "@cf/meta/llama-4-scout-17b-16e-instruct") {
+            return Promise.resolve({ response: JSON.stringify(VALID_SUMMARY) });
+          }
           return gateway.run(model, input, options);
         },
       },
@@ -1024,6 +1028,7 @@ Deno.test("runArticlePipeline: FAITHFULNESS_ENFORCE=true, retry still fails, age
     assert(typeof row.faithfulness_enforced_at === "string");
     assertEquals(summaryCalls, [
       ["openai/gpt-6-luna", "summary"],
+      ["@cf/meta/llama-4-scout-17b-16e-instruct", undefined],
       ["openai/gpt-6-luna", "summary-remediation"],
     ]);
   } finally {
