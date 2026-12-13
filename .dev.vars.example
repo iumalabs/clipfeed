@@ -39,10 +39,10 @@
 # afterward auto-archives (never shown to readers), an owner-added one
 # always stays visible regardless of verdict. Never repeats, even across a
 # later resummarize or heal cycle. FAITHFULNESS_JUDGE_MODEL is the Workers
-# AI model ID to use for judging through AI Gateway, independent of summarization.
+# AI model ID used for judging. Clef Flash uses Workers AI Standard billing.
 # FAITHFULNESS_CHECK=true
 # FAITHFULNESS_ENFORCE=true
-# FAITHFULNESS_JUDGE_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast
+# FAITHFULNESS_JUDGE_MODEL=@cf/cloudflare/clef-flash
 
 # Daily scraping agent (see README "Daily scraping agent"; sources live in
 # packages/api/sources.json, not here). INTEREST_TOPICS steers the ranking

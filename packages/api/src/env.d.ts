@@ -326,8 +326,7 @@ declare global {
     // queue.ts's enqueueArticleJob.
     JOBS?: Queue<QueueMessage>;
     // Faithfulness check (see faithfulness.ts, README "Faithfulness
-    // check"): a SEPARATE judge pass (always Workers AI Llama, regardless of
-    // which model wrote the summary) that verifies a summary against its
+    // check"): a separate judge pass that verifies a summary against its
     // source after it validates but before the article is marked 'ready'.
     // All three optional, parsed defensively — [vars] always sets them in
     // this repo's own wrangler.toml, but a fork/test environment that
@@ -347,8 +346,8 @@ declare global {
     //     articles.faithfulness_enforced_at). "false" reverts to the
     //     original signal-only behavior: verdict stored, article proceeds
     //     to 'ready' regardless, no remediation ever attempted.
-    //   FAITHFULNESS_JUDGE_MODEL: the Workers AI model ID used via AI Gateway
-    //     for judging, independent of the summarization model.
+    //   FAITHFULNESS_JUDGE_MODEL: the Workers AI judge. Clef Flash uses
+    //     Standard billing. Configured chat judges use AI Gateway.
     FAITHFULNESS_CHECK?: string;
     FAITHFULNESS_ENFORCE?: string;
     FAITHFULNESS_JUDGE_MODEL?: string;

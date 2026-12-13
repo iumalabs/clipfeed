@@ -95,8 +95,8 @@ SUMMARY_BODY_TARGET_CHARS = "800"
 MIN_EXTRACTED_CHARS = "300"
 
 # Faithfulness check (see packages/api/src/pipeline/faithfulness.ts, README
-# "Faithfulness check"): a SEPARATE judge pass, always Workers AI Llama
-# regardless of which model wrote the summary, that verifies a summary
+# "Faithfulness check"): a separate Clef Flash judge pass on Workers AI
+# Standard billing verifies each summary
 # against its source after it validates but before the article is marked
 # ready. FAITHFULNESS_CHECK enabled by default (only the literal "false"
 # disables it). FAITHFULNESS_ENFORCE also enabled by default (only the
@@ -112,7 +112,7 @@ MIN_EXTRACTED_CHARS = "300"
 # article, even across a later resummarize or heal cycle.
 FAITHFULNESS_CHECK = "true"
 FAITHFULNESS_ENFORCE = "true"
-FAITHFULNESS_JUDGE_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+FAITHFULNESS_JUDGE_MODEL = "@cf/cloudflare/clef-flash"
 
 # Embeddings — semantic dedup (agent-pool.ts) + semantic search
 # (GET /api/search, README "Semantic dedup & search"). bge-m3: Workers AI's

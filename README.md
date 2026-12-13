@@ -155,9 +155,11 @@ check. A timeout, provider error, or failed validation after the allowed retry s
 Scout. Scout uses the `AI` binding directly with Workers AI Standard Billing, which can draw on the
 daily free neuron allowance. With only one call left, Luna runs once.
 
-`CF_AI_GATEWAY_ID` selects the authenticated Gateway used for Luna, ranking, source verification,
-and embeddings. Use Unified Billing credits, Workers AI billing set to **Unified billing**, and no
-stored provider keys. Gateway requests omit provider credentials and disable payload logging.
+Clef Flash verifies summaries through the `AI` binding with Workers AI Standard Billing.
+
+`CF_AI_GATEWAY_ID` selects the authenticated Gateway used for Luna, ranking, embeddings, and
+configured chat judges. Use Unified Billing credits, Workers AI billing set to **Unified billing**,
+and no stored provider keys. Gateway requests omit provider credentials and disable payload logging.
 `RANK_MODEL` configures ranking independently. See [Deploy your own (fork)](#deploy-your-own-fork).
 
 ### Validation profiles
@@ -353,10 +355,8 @@ summary itself already dropped or paraphrased).
 
 ## Faithfulness check
 
-After a summary validates (see above), a SEPARATE verification pass checks whether it actually
-reflects the source, or invented/contradicted something. The judge is **always Workers AI Llama**
-(`env.AI`, `FAITHFULNESS_JUDGE_MODEL`), regardless of which model wrote the summary — a model can't
-reliably catch its own fabrications, and the separate Workers AI model runs on every article.
+After a summary validates, an independent judge checks its claims against the source before
+publication. ClipFeed uses **Clef Flash** through the Workers AI binding with Standard billing.
 
 **Config (`[vars]` in `wrangler.toml`, or override in `.dev.vars`):**
 
@@ -384,14 +384,15 @@ reliably catch its own fabrications, and the separate Workers AI model runs on e
   recorded as a signal only, same as the fully-off behavior below. Only the literal `"false"`
   reverts to the original signal-only behavior: verdict stored, article proceeds to `'ready'`
   regardless, no remediation ever attempted.
-- `FAITHFULNESS_JUDGE_MODEL` (default `"@cf/meta/llama-3.3-70b-instruct-fp8-fast"`) configures the
-  judge through AI Gateway independently of the model used for summaries.
+- `FAITHFULNESS_JUDGE_MODEL` selects the judge. This repository configures
+  `@cf/cloudflare/clef-flash`. Deployments that omit the setting use
+  `@cf/meta/llama-3.3-70b-instruct-fp8-fast` through AI Gateway.
 
 **How it works:** the judge is given the numbered claims (the tldr + each bullet + each body
 paragraph — RU fields, since Task 35 made summarization Russian-only by default; see "Russian-first
 summaries" above) and the same extracted source text the summarizer saw, and returns
-`supported`/`unsupported`/`contradicted` per claim plus a short source-span citation for each. Any
-single `contradicted` claim fails the article outright; otherwise the unsupported-claim ratio
+`supported`/`unsupported`/`contradicted` per claim. Chat judges can also supply a source quotation.
+Any single `contradicted` claim fails the article outright; otherwise the unsupported-claim ratio
 decides `pass` (≤34%), `weak` (34–60%), or `fail` (>60%) — see
 `packages/api/src/pipeline/faithfulness.ts` for the exact thresholds. Task 42 raised these from the
 original 25%/50%: a local investigation (6 real articles reproduced through the full pipeline, no
@@ -408,17 +409,16 @@ now Russian by default (it was the reverse before Task 35, when EN was the judge
 were both always generated). The judge prompt explicitly tells the model that the claim and the
 source may be in different languages and that it must judge MEANING, not wording or language match —
 but this is inherently a harder task for the judge than same-language verification was, and verdict
-quality (especially the supported/unsupported boundary) may be less reliable than before. No paid
-judge model swap is planned for this yet — watch the `pass`/`weak`/`fail`/`null` breakdown in
-`GET /api/admin/health-report` over time and reconsider `FAITHFULNESS_JUDGE_MODEL` or
-`FAITHFULNESS_ENFORCE` if the weak/fail rate climbs higher than you'd expect from the source
-material.
+quality (especially the supported/unsupported boundary) may be less reliable than before. Watch the
+`pass`/`weak`/`fail`/`null` breakdown in `GET /api/admin/health-report` over time and reconsider
+`FAITHFULNESS_JUDGE_MODEL` or `FAITHFULNESS_ENFORCE` if the weak/fail rate climbs higher than you'd
+expect from the source material.
 
-A judge failure (timeout, unparseable output even after one corrective retry) never blocks a good
-summary — it's recorded as a `null` verdict and the article proceeds normally either way. The judge
-call does **not** count against the paid summarization budget above (`DAILY_SUMMARY_LIMIT`) — it has
-its own uncapped KV counter purely for observability, visible in `GET /api/admin/health-report`
-alongside a pass/weak/fail/null breakdown across every article.
+A judge failure (timeout or unusable output after one retry) never blocks a good summary — it's
+recorded as a `null` verdict and the article proceeds normally either way. The judge call does
+**not** count against the paid summarization budget above (`DAILY_SUMMARY_LIMIT`) — it has its own
+uncapped KV counter purely for observability, visible in `GET /api/admin/health-report` alongside a
+pass/weak/fail/null breakdown across every article.
 
 **In the SPA (Task 42):** the badge is now internal quality instrumentation, not a reader-facing
 disclaimer — a `'weak'`/`'fail'` verdict shows the small amber badge ("needs review"/"possibly

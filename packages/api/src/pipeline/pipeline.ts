@@ -191,9 +191,7 @@ function checkBuyingGuidePostSummary(summary: SummaryJson): BuyingGuideSignals {
 }
 
 // Runs AFTER a summary validates and BEFORE the article is marked 'ready' —
-// a SEPARATE, independent judge (always Workers AI Llama, regardless of
-// which model wrote the summary — see faithfulness.ts) checks whether the
-// summary is actually supported by the source text.
+// An independent judge checks whether the summary is supported by the source text.
 //
 // Task 42 Part C: the badge is no longer reader-facing (owner mode only —
 // see ArticleCard.tsx), so a 'fail' verdict now drives ONE automatic
