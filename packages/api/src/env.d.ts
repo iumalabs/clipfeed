@@ -163,7 +163,8 @@ declare global {
     CACHE: KVNamespace;
     ASSETS: Fetcher;
     AI: Ai;
-    SUMMARY_MODEL: string;
+    // Legacy fallback for ranking on deployments that used SUMMARY_MODEL before RANK_MODEL.
+    SUMMARY_MODEL?: string;
     RANK_MODEL?: string;
     DAILY_SUMMARY_LIMIT: number;
     // Stale-pending sweeper (see sweepStalePending in db.ts): a 'pending' row

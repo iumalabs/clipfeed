@@ -16,8 +16,6 @@ preview_urls = true
 [vars]
 # Use an authenticated Gateway with Unified Billing and no provider keys.
 CF_AI_GATEWAY_ID = "default"
-# Non-agent summaries use this model. Agent summaries use Luna with Haiku 5.5 fallback.
-SUMMARY_MODEL = "anthropic/claude-haiku-4.5"
 DAILY_SUMMARY_LIMIT = 80
 # Ranking is independent of the summary route.
 RANK_MODEL = "anthropic/claude-haiku-4.5"

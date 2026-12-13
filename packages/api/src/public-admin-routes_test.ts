@@ -7,6 +7,7 @@ import { insertPendingArticle, markArticleFailed } from "./articles/db.ts";
 import { FakeQueue } from "./testing/fake_queue.ts";
 import { recordAgentRun } from "./agent/agent-run-tracker.ts";
 import { matchesHost } from "./testing/url-match.ts";
+import { LUNA_MODEL, SCOUT_MODEL } from "./pipeline/ai-gateway.ts";
 
 const TEAM_DOMAIN = "test-team.cloudflareaccess.com";
 const AUD = "test-aud-tag";
@@ -1429,7 +1430,7 @@ Deno.test("POST /api/admin/articles/:id/translate: 409 for a pending article (no
   assertEquals(res.status, 409);
 });
 
-Deno.test("POST /api/admin/articles/:id/translate: 202 for a ready article, generates EN fields from full_text and merges them without touching RU content", async () => {
+Deno.test("POST /api/admin/articles/:id/translate: a Luna failure falls back to Scout and merges EN from stored text", async () => {
   const { env, authHeaders } = await makeOwnerContext();
   const ctx = makeExecutionContext();
 
@@ -1460,39 +1461,23 @@ Deno.test("POST /api/admin/articles/:id/translate: 202 for a ready article, gene
   assertEquals(beforeReady.en_generated_at, null);
   assertEquals(beforeReady.summary_json.title_en, undefined);
 
-  // A second stub, so a failure to skip re-fetching would be visible: this
-  // one serves different HTML than the first, but generateEnglishFields
-  // reads the ALREADY-STORED full_text (see runEnglishTranslation), never
-  // re-fetching the article's URL — so the EN fields below being the
-  // stubbed VALID_SUMMARY's EN content, not derived from this HTML, proves
-  // the generation path used the stored text.
-  let anthropicCallCount = 0;
+  const calls: unknown[] = [];
+  env.AI = {
+    run(model, input, options) {
+      calls.push([
+        model,
+        options?.gateway.metadata?.route,
+        JSON.stringify(input).includes("Hello world"),
+      ]);
+      return model === LUNA_MODEL
+        ? Promise.reject(new Error("Luna unavailable"))
+        : Promise.resolve({ response: JSON.stringify(VALID_SUMMARY) });
+    },
+  };
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = ((input: string | URL | Request) => {
-    const urlText = typeof input === "string"
-      ? input
-      : input instanceof URL
-      ? input.toString()
-      : input.url;
-
-    let parsed: URL;
-    try {
-      parsed = new URL(urlText);
-    } catch {
-      throw new Error("translate must not re-fetch the article's own URL");
-    }
-
-    if (parsed.protocol === "https:" && parsed.hostname === "gateway.example.test") {
-      anthropicCallCount += 1;
-      return Promise.resolve(
-        new Response(
-          JSON.stringify({ content: [{ type: "text", text: JSON.stringify(VALID_SUMMARY) }] }),
-          { status: 200 },
-        ),
-      );
-    }
+  globalThis.fetch = () => {
     throw new Error("translate must not re-fetch the article's own URL");
-  }) as typeof fetch;
+  };
 
   try {
     const res = await app.request(
@@ -1509,7 +1494,7 @@ Deno.test("POST /api/admin/articles/:id/translate: 202 for a ready article, gene
     globalThis.fetch = originalFetch;
   }
 
-  assertEquals(anthropicCallCount, 1);
+  assertEquals(calls, [[LUNA_MODEL, "translation", true], [SCOUT_MODEL, undefined, true]]);
 
   const translated = await (
     await app.request(`/api/admin/articles/${created.id}`, { headers: authHeaders }, env, ctx.ctx)

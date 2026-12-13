@@ -130,7 +130,6 @@ export async function processQueueMessage(
         id: article.id,
         title: article.title,
         fullText: article.full_text,
-        addedVia: article.added_via,
       });
     }
   } else {

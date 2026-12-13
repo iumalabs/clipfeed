@@ -16,7 +16,7 @@ import {
   readSummaryBudgetUsage,
   SummaryBudgetExhausted,
 } from "./cost-guard.ts";
-import { summarizeThroughGateway, translateThroughGateway } from "./summary-canary.ts";
+import { generateEnglishSummary, generateSummary } from "./summary-canary.ts";
 import {
   markArticleFailed,
   markArticleReady,
@@ -99,17 +99,16 @@ export function resolvePriorViolations(
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-export async function runSummarization(
+function runSummarization(
   env: Env,
   title: string,
   text: string,
-  addedVia = "manual",
   priorViolations?: string,
   priorViolationsKind: PriorViolationsKind = "content",
-): ReturnType<typeof summarizeThroughGateway> {
-  return await summarizeThroughGateway(
+) {
+  return generateSummary(
     env,
-    { title, text, addedVia, priorViolations, priorViolationsKind },
+    { title, text, priorViolations, priorViolationsKind },
     createSummaryBudget(env),
   );
 }
@@ -294,7 +293,6 @@ async function runFaithfulnessStage(
     env,
     title,
     text,
-    addedVia,
     violations,
     "faithfulness",
   );
@@ -527,7 +525,6 @@ export async function runArticlePipeline(env: Env, input: PipelineInput): Promis
       env,
       title,
       text,
-      input.addedVia,
       input.priorViolations,
     );
     logStage(input.id, stage, summarizeStart, {
@@ -663,7 +660,6 @@ export async function runResummarization(env: Env, input: ResummarizeInput): Pro
       env,
       input.title,
       text,
-      input.addedVia,
       input.priorViolations,
     );
     logStage(input.id, stage, summarizeStart, {
@@ -738,12 +734,11 @@ export interface EnglishTranslationInput {
   id: string;
   title: string;
   fullText: string;
-  addedVia: string;
 }
 
 // Task 35 Part A §3: generates and merges ONLY the EN summary fields for
 // an already-'ready' article, from its stored full_text (never a
-// translation of the RU summary — see summarize.ts's generateEnglishFields)
+// translation of the RU summary)
 // — the queue-consumer side of POST /api/admin/articles/:id/translate (see
 // index.ts, queue.ts). Never changes `status` and never throws: a failure
 // here just leaves en_generated_at null exactly as it was before the
@@ -756,9 +751,9 @@ export async function runEnglishTranslation(
 ): Promise<void> {
   const startedAt = performance.now();
   try {
-    const { summary: fields, model, runId } = await translateThroughGateway(
+    const { summary: fields, model, runId } = await generateEnglishSummary(
       env,
-      { title: input.title, text: input.fullText, addedVia: input.addedVia },
+      { title: input.title, text: input.fullText },
       createSummaryBudget(env),
     );
     await mergeEnglishFields(

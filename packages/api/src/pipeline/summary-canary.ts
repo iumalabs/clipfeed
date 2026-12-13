@@ -1,11 +1,6 @@
 import "../env.d.ts";
 import type { SummaryJson } from "@clipfeed/shared/types";
-import {
-  HAIKU_FALLBACK_MODEL,
-  LUNA_MODEL,
-  requestGatewayText,
-  resolveChatModel,
-} from "./ai-gateway.ts";
+import { LUNA_MODEL, requestGatewayText, requestScoutText, SCOUT_MODEL } from "./ai-gateway.ts";
 import { type SummaryBudget, SummaryBudgetExhausted } from "./cost-guard.ts";
 import {
   buildEnglishSystemPrompt,
@@ -33,11 +28,10 @@ const TIMEOUT = "Summary route timed out.";
 
 type SummaryEnv =
   & Pick<Env, "AI" | "CF_AI_GATEWAY_ID">
-  & Partial<Pick<Env, "SUMMARY_MODEL" | "SUMMARY_BODY_TARGET_CHARS">>;
+  & Partial<Pick<Env, "SUMMARY_BODY_TARGET_CHARS">>;
 type Article = {
   title: string;
   text: string;
-  addedVia: string;
   priorViolations?: string;
   priorViolationsKind?: PriorViolationsKind;
 };
@@ -46,20 +40,18 @@ type Validated<T> = { ok: true; value: T } | { ok: false; violations: string[] }
 async function generateWithFallback<T>(
   env: SummaryEnv,
   budget: SummaryBudget,
-  addedVia: string,
   route: string,
   spec: SummarySpec,
   system: string,
   user: string,
   validate: (text: string) => Validated<T>,
 ): Promise<{ summary: T; model: string; runId: string }> {
-  const agent = addedVia === "agent";
-  const primary = agent && await budget.reserve(2);
-  if (!primary && !await budget.reserve(1)) throw new SummaryBudgetExhausted();
+  const fallbackReserved = await budget.reserve(2);
+  if (!fallbackReserved && !await budget.reserve(1)) throw new SummaryBudgetExhausted();
 
   // The second reservation belongs to fallback until the primary succeeds.
   // A primary retry must reserve a separate slot, and skipped fallback is refunded.
-  let unusedFallback = primary;
+  let unusedFallback = fallbackReserved;
   const runId = crypto.randomUUID();
   let reason = "workers ai error: summary request failed";
 
@@ -69,11 +61,13 @@ async function generateWithFallback<T>(
     );
   }
 
-  async function runRoute(model: string, role: string): Promise<T | null> {
+  async function runRoute(role: "primary" | "fallback", maxAttempts: number): Promise<T | null> {
+    const primary = role === "primary";
+    const model = primary ? LUNA_MODEL : SCOUT_MODEL;
     const deadline = performance.now() + SUMMARIZE_CALL_TIMEOUT_MS;
     let message = user;
     let maxTokens = spec.maxTokens;
-    for (let attempt = 1; attempt <= 2; attempt++) {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       if (performance.now() >= deadline) break;
       if (attempt === 2 && !await budget.reserve(1)) break;
       // Reserving a retry may have consumed the rest of the deadline.
@@ -90,6 +84,7 @@ async function generateWithFallback<T>(
           model,
           route,
           role,
+          billing: primary ? "unified" : "workers-ai-standard",
           attempt,
           outcome,
           elapsedMs: Math.round(performance.now() - started),
@@ -99,11 +94,13 @@ async function generateWithFallback<T>(
       let reply: Awaited<ReturnType<typeof requestGatewayText>>;
       try {
         reply = await withTimeout(
-          requestGatewayText(env, route, model, system, message, maxTokens, {
-            run: runId,
-            role,
-            attempt,
-          }),
+          primary
+            ? requestGatewayText(env, route, model, system, message, maxTokens, {
+              run: runId,
+              role,
+              attempt,
+            })
+            : requestScoutText(env.AI, system, message, maxTokens),
           timeout,
           TIMEOUT,
         );
@@ -140,21 +137,19 @@ async function generateWithFallback<T>(
   }
 
   try {
-    if (primary) {
-      const summary = await runRoute(LUNA_MODEL, "primary");
-      if (summary) return { summary, model: LUNA_MODEL, runId };
-      unusedFallback = false;
-    }
-    const model = agent ? HAIKU_FALLBACK_MODEL : resolveChatModel(env.SUMMARY_MODEL);
-    const summary = await runRoute(model, agent ? "fallback" : "configured");
-    if (!summary) throw new Error(reason);
-    return { summary, model, runId };
+    const summary = await runRoute("primary", fallbackReserved ? 2 : 1);
+    if (summary) return { summary, model: LUNA_MODEL, runId };
+    if (!fallbackReserved) throw new Error(reason);
+    unusedFallback = false;
+    const recovered = await runRoute("fallback", 2);
+    if (!recovered) throw new Error(reason);
+    return { summary: recovered, model: SCOUT_MODEL, runId };
   } finally {
     if (unusedFallback) await releaseUnused();
   }
 }
 
-export function summarizeThroughGateway(
+export function generateSummary(
   env: SummaryEnv,
   article: Article,
   budget: SummaryBudget,
@@ -166,7 +161,6 @@ export function summarizeThroughGateway(
   return generateWithFallback(
     env,
     budget,
-    article.addedVia,
     article.priorViolationsKind === "faithfulness" ? "summary-remediation" : "summary",
     spec,
     buildSystemPrompt(spec),
@@ -183,7 +177,7 @@ export function summarizeThroughGateway(
   );
 }
 
-export function translateThroughGateway(
+export function generateEnglishSummary(
   env: SummaryEnv,
   article: Article,
   budget: SummaryBudget,
@@ -195,7 +189,6 @@ export function translateThroughGateway(
   return generateWithFallback(
     env,
     budget,
-    article.addedVia,
     "translation",
     spec,
     buildEnglishSystemPrompt(spec),
