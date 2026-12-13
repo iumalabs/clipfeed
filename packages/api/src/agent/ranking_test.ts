@@ -1,4 +1,5 @@
 import "../env.d.ts";
+import { fakeGatewayAi } from "../testing/fake_gateway.ts";
 import { assertEquals } from "@std/assert";
 import {
   type CurationSelectionConfig,
@@ -40,13 +41,9 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     DB: new FakeD1() as unknown as D1Database,
     CACHE: {} as KVNamespace,
     ASSETS: {} as Fetcher,
-    AI: {
-      run(): Promise<unknown> {
-        throw new Error("AI.run should not be called for this branch");
-      },
-    },
-    SUMMARY_MODEL: "test-model",
-    WORKERS_AI_MODEL: "test-workers-ai-model",
+    AI: fakeGatewayAi,
+    SUMMARY_MODEL: "anthropic/test-model",
+
     DAILY_SUMMARY_LIMIT: 50,
     PENDING_TIMEOUT_MIN: 10,
     QUEUE_WAIT_TIMEOUT_MIN: 30,
@@ -56,7 +53,7 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     AGENT_DAILY_PICKS: "10",
     SUMMARY_BODY_TARGET_CHARS: "1200",
     DIGEST_HOUR_UTC: "6",
-    ANTHROPIC_API_KEY: "sk-direct",
+
     ...overrides,
   };
 }
@@ -572,53 +569,35 @@ Deno.test("rankCandidates: does not touch env.CACHE (no daily budget consumption
   }
 });
 
-Deno.test("rankCandidates: gateway and direct routes use the configured ranker model", async () => {
-  const originalFetch = globalThis.fetch;
-  const requests: { url: string; model: string }[] = [];
-  globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
-    requests.push({ url: String(input), model: JSON.parse(String(init?.body)).model });
-    return Promise.resolve(labeledResponse(["a"]));
-  }) as typeof fetch;
-  try {
-    const candidates = [makeCandidate({ id: "a" })];
-    const overrides = { SUMMARY_MODEL: "summary", RANK_MODEL: " ranker " };
-    const gateway = "https://gateway.example.com/anthropic";
-    for (
-      const env of [
-        makeEnv({ ...overrides, AI_GATEWAY_URL: gateway }),
-        makeEnv(overrides),
-        makeEnv({ ...overrides, RANK_MODEL: " " }),
-      ]
-    ) {
-      assertEquals(await rankCandidates(env, "interests", candidates), ["a"]);
-    }
-    assertEquals(requests, [
-      { url: `${gateway}/v1/messages`, model: "ranker" },
-      { url: "https://api.anthropic.com/v1/messages", model: "ranker" },
-      { url: "https://api.anthropic.com/v1/messages", model: "summary" },
-    ]);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-Deno.test("rankCandidates: native Workers AI uses its ranker model or inherits the summary model", async () => {
-  const models: string[] = [];
+Deno.test("rankCandidates uses the configured model and explicit Gateway on every call", async () => {
+  const routes: unknown[] = [];
   const env = makeEnv({
-    ANTHROPIC_API_KEY: undefined,
-    RANK_WORKERS_AI_MODEL: " workers-ranker ",
+    CF_AI_GATEWAY_ID: "ranking-gateway",
+    SUMMARY_MODEL: "claude-haiku-4-5-20251001",
+    RANK_MODEL: "anthropic/claude-haiku-5.5",
     AI: {
-      run(model): Promise<unknown> {
-        models.push(model);
-        return Promise.resolve({ response: JSON.stringify([{ i: "a", topic: "other" }]) });
+      run(model, _input, options) {
+        routes.push([model, options?.gateway]);
+        return Promise.resolve({
+          content: [{ type: "text", text: '[{"i":"a","topic":"other"}]' }],
+        });
       },
     },
   });
   const candidates = [makeCandidate({ id: "a" })];
   assertEquals(await rankCandidates(env, "interests", candidates), ["a"]);
-  env.RANK_WORKERS_AI_MODEL = undefined;
+  env.RANK_MODEL = " ";
   assertEquals(await rankCandidates(env, "interests", candidates), ["a"]);
-  assertEquals(models, ["workers-ranker", env.WORKERS_AI_MODEL]);
+  const options = {
+    id: "ranking-gateway",
+    collectLog: false,
+    skipCache: true,
+    metadata: { app: "clipfeed", route: "ranking", attempt: 1 },
+  };
+  assertEquals(routes, [
+    ["anthropic/claude-haiku-5.5", options],
+    ["anthropic/claude-haiku-4.5", options],
+  ]);
 });
 
 // --- rankCandidates: the rendered prompt states N, the hard rules, and the ---

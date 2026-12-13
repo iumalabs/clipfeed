@@ -1,52 +1,40 @@
 import "../env.d.ts";
 import { assertEquals } from "@std/assert";
-import { readSummaryBudgetUsage, tryConsumeSummaryBudget } from "./cost-guard.ts";
-import { FakeKv } from "../testing/fake_kv.ts";
+import { FakeD1 } from "../testing/fake_d1.ts";
+import { createSummaryBudget, readSummaryBudgetUsage } from "./cost-guard.ts";
 
-const NOW = new Date("2026-01-01T12:00:00.000Z");
+const now = new Date("2026-01-01T23:59:59Z");
+const tomorrow = new Date("2026-01-02T00:00:00Z");
 
-Deno.test("tryConsumeSummaryBudget: under the limit, consumes one and reports the new used count", async () => {
-  const cache = new FakeKv();
-  const result = await tryConsumeSummaryBudget(cache, 5, NOW);
-  assertEquals(result, { ok: true, used: 1, limit: 5 });
+function env(limit: number, legacy = 0) {
+  return {
+    DB: new FakeD1(),
+    CACHE: {
+      get: (key: string) => Promise.resolve(key === "llm_calls:2026-01-01" ? String(legacy) : null),
+    } as KVNamespace,
+    DAILY_SUMMARY_LIMIT: limit,
+  };
+}
+
+Deno.test("summary budget seeds from the old counter and competing reservations share the limit", async () => {
+  const settings = env(4, 1);
+  const first = createSummaryBudget(settings, now);
+  const second = createSummaryBudget(settings, now);
+  assertEquals(await readSummaryBudgetUsage(settings, now), { used: 1, limit: 4 });
+  assertEquals((await Promise.all([first.reserve(2), second.reserve(2)])).sort(), [false, true]);
+  assertEquals(await second.reserve(1), true);
+  assertEquals(await first.reserve(1), false);
+  assertEquals(await readSummaryBudgetUsage(settings, now), { used: 4, limit: 4 });
 });
 
-Deno.test("tryConsumeSummaryBudget: at the limit, rejects and reports the current used count (unchanged)", async () => {
-  const cache = new FakeKv();
-  await cache.put("llm_calls:2026-01-01", "5");
-  const result = await tryConsumeSummaryBudget(cache, 5, NOW);
-  assertEquals(result, { ok: false, used: 5, limit: 5 });
-});
-
-Deno.test("tryConsumeSummaryBudget: successive calls increment used until the limit rejects", async () => {
-  const cache = new FakeKv();
-  const first = await tryConsumeSummaryBudget(cache, 2, NOW);
-  const second = await tryConsumeSummaryBudget(cache, 2, NOW);
-  const third = await tryConsumeSummaryBudget(cache, 2, NOW);
-  assertEquals(first, { ok: true, used: 1, limit: 2 });
-  assertEquals(second, { ok: true, used: 2, limit: 2 });
-  assertEquals(third, { ok: false, used: 2, limit: 2 });
-});
-
-// --- readSummaryBudgetUsage: read-only, powers GET /api/admin/health-report ---
-
-Deno.test("readSummaryBudgetUsage: reports 0 used when nothing has been consumed today", async () => {
-  const cache = new FakeKv();
-  assertEquals(await readSummaryBudgetUsage(cache, 50, NOW), { used: 0, limit: 50 });
-});
-
-Deno.test("readSummaryBudgetUsage: reflects the current counter without incrementing it", async () => {
-  const cache = new FakeKv();
-  await cache.put("llm_calls:2026-01-01", "12");
-  assertEquals(await readSummaryBudgetUsage(cache, 50, NOW), { used: 12, limit: 50 });
-  // Reading again doesn't change anything.
-  assertEquals(await readSummaryBudgetUsage(cache, 50, NOW), { used: 12, limit: 50 });
-});
-
-Deno.test("readSummaryBudgetUsage: is keyed per UTC day, same as tryConsumeSummaryBudget", async () => {
-  const cache = new FakeKv();
-  await tryConsumeSummaryBudget(cache, 50, NOW);
-  const nextDay = new Date("2026-01-02T00:00:01.000Z");
-  assertEquals(await readSummaryBudgetUsage(cache, 50, nextDay), { used: 0, limit: 50 });
-  assertEquals(await readSummaryBudgetUsage(cache, 50, NOW), { used: 1, limit: 50 });
+Deno.test("unused reservations are returned to the day they were reserved", async () => {
+  const settings = env(3);
+  const first = createSummaryBudget(settings, now);
+  const second = createSummaryBudget(settings, tomorrow);
+  assertEquals(await first.reserve(2), true);
+  assertEquals(await second.reserve(1), true);
+  await first.release(1);
+  assertEquals(await readSummaryBudgetUsage(settings, now), { used: 1, limit: 3 });
+  assertEquals(await first.reserve(2), true);
+  assertEquals(await readSummaryBudgetUsage(settings, tomorrow), { used: 1, limit: 3 });
 });

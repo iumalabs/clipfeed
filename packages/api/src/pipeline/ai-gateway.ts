@@ -1,0 +1,94 @@
+import "../env.d.ts";
+import { normalizeAiChatResponse } from "./ai-response.ts";
+
+export const DEFAULT_AI_GATEWAY_ID = "default";
+export const DEFAULT_HAIKU_MODEL = "anthropic/claude-haiku-4.5";
+export const LUNA_MODEL = "openai/gpt-6-luna";
+export const HAIKU_FALLBACK_MODEL = "anthropic/claude-haiku-5.5";
+
+type Metadata = Record<string, string | number | boolean>;
+
+export function runGatewayModel(
+  ai: Ai,
+  gatewayId: string | undefined,
+  role: string,
+  model: string,
+  input: unknown,
+  metadata?: Metadata,
+): Promise<unknown> {
+  return ai.run(model, input, {
+    gateway: {
+      id: gatewayId?.trim() || DEFAULT_AI_GATEWAY_ID,
+      collectLog: false,
+      skipCache: true,
+      metadata: { ...metadata, app: "clipfeed", route: role },
+    },
+  });
+}
+
+export function resolveChatModel(configured: string | undefined): string {
+  const model = configured?.trim();
+  if (!model || model === "claude-haiku-4-5-20251001") return DEFAULT_HAIKU_MODEL;
+  return model;
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" ? value as Record<string, unknown> : {};
+}
+
+function blocks(value: unknown, type: string): string {
+  return (Array.isArray(value) ? value : []).map(record)
+    .filter((block) => block.type === type && typeof block.text === "string")
+    .map((block) => block.text).join("");
+}
+
+export async function requestGatewayText(
+  env: Pick<Env, "AI" | "CF_AI_GATEWAY_ID">,
+  role: string,
+  model: string,
+  system: string,
+  user: string,
+  maxTokens: number,
+  metadata?: Metadata,
+) {
+  const messages = [{ role: "system", content: system }, { role: "user", content: user }];
+  const responses = model.startsWith("openai/");
+  const anthropic = model.startsWith("anthropic/");
+  const input = responses
+    ? {
+      input: messages,
+      max_output_tokens: maxTokens,
+      reasoning: { effort: "low" },
+      store: false,
+    }
+    : anthropic
+    ? {
+      system,
+      messages: messages.slice(1),
+      max_tokens: maxTokens,
+      ...(model === HAIKU_FALLBACK_MODEL ? { thinking: { type: "disabled" } } : {}),
+    }
+    : { messages, max_tokens: maxTokens };
+  const result = await runGatewayModel(env.AI, env.CF_AI_GATEWAY_ID, role, model, input, metadata);
+  const data = record(result);
+  const usage = record(data.usage);
+  const choice = record(Array.isArray(data.choices) ? data.choices[0] : null);
+  const chat = !responses && !anthropic ? normalizeAiChatResponse(result) : null;
+  const text = responses
+    ? (Array.isArray(data.output) ? data.output : []).map(record)
+      .filter((item) => item.type === "message")
+      .map((item) => blocks(item.content, "output_text")).join("")
+    : anthropic
+    ? blocks(data.content, "text")
+    : chat?.text ?? JSON.stringify(chat?.parsed ?? {});
+  const truncated = data.stop_reason === "max_tokens" ||
+    record(data.incomplete_details).reason === "max_output_tokens" ||
+    choice.finish_reason === "length";
+  return {
+    text,
+    truncated,
+    usable: !data.error && data.success !== false && (!responses || data.status === "completed"),
+    inputTokens: usage.input_tokens ?? usage.prompt_tokens ?? null,
+    outputTokens: usage.output_tokens ?? usage.completion_tokens ?? null,
+  };
+}

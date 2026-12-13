@@ -5,6 +5,7 @@ import {
 } from "../../packages/api/src/pipeline/faithfulness.ts";
 import type { EvalDataset } from "./dataset.ts";
 import { cloudflareUrl } from "./dataset.ts";
+import { evalInferenceHeaders } from "./providers.ts";
 
 export interface FaithfulnessAccess {
   account: string;
@@ -156,13 +157,7 @@ export async function runFaithfulnessEval(
       try {
         const response = await fetcher(cloudflareUrl(access.account, "/ai/run"), {
           method: "POST",
-          headers: {
-            authorization: `Bearer ${access.token}`,
-            "content-type": "application/json",
-            "cf-aig-gateway-id": access.gateway,
-            "cf-aig-skip-cache": "true",
-            "cf-aig-collect-log-payload": "false",
-          },
+          headers: evalInferenceHeaders(access),
           body: JSON.stringify({ model: model.id, input }),
           signal: AbortSignal.timeout(120_000),
         });

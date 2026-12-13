@@ -683,7 +683,7 @@
             "properties": {
               "used": {
                 "type": "integer",
-                "description": "Summarization calls made today against DAILY_SUMMARY_LIMIT."
+                "description": "Summary-model requests and in-flight reservations for the UTC day, including retries, fallback, remediation and English generation."
               },
               "limit": { "type": "integer" }
             }

@@ -1,4 +1,5 @@
 import "./env.d.ts";
+import { fakeGatewayAi, fakeGatewayWithJudge } from "./testing/fake_gateway.ts";
 import { assertEquals } from "@std/assert";
 import { app } from "./index.ts";
 import { FakeD1 } from "./testing/fake_d1.ts";
@@ -130,9 +131,9 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
       },
     },
     ASSETS: { fetch: () => Promise.resolve(new Response("<html>spa shell</html>")) },
-    AI: { run: () => Promise.reject(new Error("AI.run should not be called in these tests")) },
-    SUMMARY_MODEL: "test-model",
-    WORKERS_AI_MODEL: "test-workers-ai-model",
+    AI: fakeGatewayAi,
+    SUMMARY_MODEL: "anthropic/test-model",
+
     DAILY_SUMMARY_LIMIT: 50,
     PENDING_TIMEOUT_MIN: 10,
     QUEUE_WAIT_TIMEOUT_MIN: 30,
@@ -142,7 +143,7 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     AGENT_DAILY_PICKS: "10",
     SUMMARY_BODY_TARGET_CHARS: "1200",
     DIGEST_HOUR_UTC: "6",
-    ANTHROPIC_API_KEY: "test-key",
+
     // Off by default in this shared fixture (unlike production's "true"
     // default) so the many tests here that POST an article without
     // stubbing fetch don't trigger a real network robots.txt lookup — see
@@ -181,7 +182,7 @@ function makeExecutionContext() {
 function stubFetch(opts: { anthropicStatus?: number } = {}): () => void {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = ((input: string | URL | Request) => {
-    if (matchesHost(input, "api.anthropic.com")) {
+    if (matchesHost(input, "gateway.example.test")) {
       return Promise.resolve(
         new Response(
           JSON.stringify({ content: [{ type: "text", text: JSON.stringify(VALID_SUMMARY) }] }),
@@ -1325,15 +1326,14 @@ Deno.test("POST /api/admin/articles/:id/reverify: 409 for an article with no sto
 
 Deno.test("POST /api/admin/articles/:id/reverify: 202 for a ready article, re-runs the judge and writes only the faithfulness columns", async () => {
   const { env, authHeaders } = await makeOwnerContext({
-    AI: {
-      run: () =>
-        Promise.resolve({
-          response: JSON.stringify({
-            claims: [{ i: 1, verdict: "supported", evidence: "x" }],
-            notes: "",
-          }),
+    AI: fakeGatewayWithJudge(() =>
+      Promise.resolve({
+        response: JSON.stringify({
+          claims: [{ i: 1, verdict: "supported", evidence: "x" }],
+          notes: "",
         }),
-    },
+      })
+    ),
   });
   const ctx = makeExecutionContext();
 
@@ -1482,7 +1482,7 @@ Deno.test("POST /api/admin/articles/:id/translate: 202 for a ready article, gene
       throw new Error("translate must not re-fetch the article's own URL");
     }
 
-    if (parsed.protocol === "https:" && parsed.hostname === "api.anthropic.com") {
+    if (parsed.protocol === "https:" && parsed.hostname === "gateway.example.test") {
       anthropicCallCount += 1;
       return Promise.resolve(
         new Response(

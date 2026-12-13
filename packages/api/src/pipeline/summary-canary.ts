@@ -1,173 +1,208 @@
 import "../env.d.ts";
 import type { SummaryJson } from "@clipfeed/shared/types";
 import {
+  HAIKU_FALLBACK_MODEL,
+  LUNA_MODEL,
+  requestGatewayText,
+  resolveChatModel,
+} from "./ai-gateway.ts";
+import { type SummaryBudget, SummaryBudgetExhausted } from "./cost-guard.ts";
+import {
+  buildEnglishSystemPrompt,
+  buildEnglishUserMessage,
   buildSystemPrompt,
   buildUserMessage,
   correctiveValidationMessage,
   deriveSummarySpec,
+  type EnglishFields,
   MAX_TRUNCATION_RETRY_TOKENS,
+  parseEnglishJsonWithDiagnostics,
+  parseSummaryBodyTargetChars,
   parseSummaryJsonWithDiagnostics,
+  type PriorViolationsKind,
+  SUMMARIZE_CALL_TIMEOUT_MS,
+  type SummarySpec,
+  TRUNCATION_ERROR_MESSAGE,
   TRUNCATION_RETRY_MULTIPLIER,
+  validateEnglishFields,
   validateSummary,
   withTimeout,
 } from "./summarize.ts";
 
-const LUNA = "openai/gpt-6-luna";
-const HAIKU = "anthropic/claude-haiku-5.5";
-const ROUTE_DEADLINE_MS = 60_000;
+const TIMEOUT = "Summary route timed out.";
 
-export function summaryCanaryGateway(
-  settings: Pick<
-    Env,
-    "SUMMARY_CANARY_PERCENT" | "SUMMARY_CANARY_GATEWAY_ID" | "SUMMARY_CANARY_UNTIL"
-  >,
-  input: { id: string; addedVia: string; processingAttempt?: number },
-  now = new Date(),
-): string | null {
-  const gateway = settings.SUMMARY_CANARY_GATEWAY_ID?.trim();
-  const percent = Number(settings.SUMMARY_CANARY_PERCENT ?? "0");
-  const until = Date.parse(settings.SUMMARY_CANARY_UNTIL ?? "");
-  if (
-    !gateway || !Number.isInteger(percent) || percent < 1 || percent > 10 ||
-    !Number.isFinite(until) || now.getTime() >= until ||
-    input.addedVia !== "agent" || input.processingAttempt !== 1
-  ) return null;
+type SummaryEnv =
+  & Pick<Env, "AI" | "CF_AI_GATEWAY_ID">
+  & Partial<Pick<Env, "SUMMARY_MODEL" | "SUMMARY_BODY_TARGET_CHARS">>;
+type Article = {
+  title: string;
+  text: string;
+  addedVia: string;
+  priorViolations?: string;
+  priorViolationsKind?: PriorViolationsKind;
+};
+type Validated<T> = { ok: true; value: T } | { ok: false; violations: string[] };
 
-  let bucket = 2166136261;
-  for (let i = 0; i < input.id.length; i++) {
-    bucket = Math.imul(bucket ^ input.id.charCodeAt(i), 16777619);
-  }
-  return (bucket >>> 0) % 100 < percent ? gateway : null;
-}
+async function generateWithFallback<T>(
+  env: SummaryEnv,
+  budget: SummaryBudget,
+  addedVia: string,
+  route: string,
+  spec: SummarySpec,
+  system: string,
+  user: string,
+  validate: (text: string) => Validated<T>,
+): Promise<{ summary: T; model: string; runId: string }> {
+  const agent = addedVia === "agent";
+  const primary = agent && await budget.reserve(2);
+  if (!primary && !await budget.reserve(1)) throw new SummaryBudgetExhausted();
 
-function record(raw: unknown): Record<string, unknown> {
-  return raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
-}
-
-function blocks(raw: unknown, type: string): string {
-  return (Array.isArray(raw) ? raw : []).map(record)
-    .filter((block) => block.type === type && typeof block.text === "string")
-    .map((block) => block.text).join("");
-}
-
-function output(raw: unknown, model: string) {
-  const data = record(raw);
-  const usage = record(data.usage);
-  const text = model === LUNA
-    ? (Array.isArray(data.output) ? data.output : []).map(record)
-      .filter((item) => item.type === "message")
-      .map((item) => blocks(item.content, "output_text")).join("")
-    : blocks(data.content, "text");
-  return {
-    text,
-    truncated: data.stop_reason === "max_tokens" ||
-      record(data.incomplete_details).reason === "max_output_tokens",
-    usable: !data.error && (model !== LUNA || data.status === "completed"),
-    inputTokens: typeof usage.input_tokens === "number" ? usage.input_tokens : null,
-    outputTokens: typeof usage.output_tokens === "number" ? usage.output_tokens : null,
-  };
-}
-
-// The caller already reserved the normal summary call. Save that slot for the
-// first Haiku call, so fallback is available even if Luna spends the last extra slot.
-export async function summarizeCanaryArticle(
-  ai: Ai,
-  gatewayId: string,
-  article: { title: string; text: string; targetBodyChars: number },
-  reserveAdditional: () => Promise<boolean>,
-): Promise<{ summary: SummaryJson; runId: string; model: string } | null> {
-  if (!await reserveAdditional()) return null;
-
+  // The second reservation belongs to fallback until the primary succeeds.
+  // A primary retry must reserve a separate slot, and skipped fallback is refunded.
+  let unusedFallback = primary;
   const runId = crypto.randomUUID();
-  const spec = deriveSummarySpec(article.targetBodyChars, "strict");
-  const system = buildSystemPrompt(spec);
-  const user = buildUserMessage(article.title, article.text);
+  let reason = "workers ai error: summary request failed";
 
-  async function runRoute(model: typeof LUNA | typeof HAIKU): Promise<SummaryJson | null> {
-    const deadline = performance.now() + ROUTE_DEADLINE_MS;
+  async function releaseUnused() {
+    await budget.release(1).catch(() =>
+      console.warn(JSON.stringify({ event: "summary_budget_release_failed", runId }))
+    );
+  }
+
+  async function runRoute(model: string, role: string): Promise<T | null> {
+    const deadline = performance.now() + SUMMARIZE_CALL_TIMEOUT_MS;
     let message = user;
     let maxTokens = spec.maxTokens;
     for (let attempt = 1; attempt <= 2; attempt++) {
-      if (attempt > 1 && (performance.now() >= deadline || !await reserveAdditional())) break;
-      const started = performance.now();
-      const remaining = deadline - started;
-      if (remaining <= 0) break;
-      const role = model === LUNA ? "primary" : "fallback";
-      const request = model === LUNA
-        ? {
-          input: [{ role: "system", content: system }, { role: "user", content: message }],
-          max_output_tokens: maxTokens,
-          reasoning: { effort: "low" },
-          store: false,
-        }
-        : { system, messages: [{ role: "user", content: message }], max_tokens: maxTokens };
-      let reply: ReturnType<typeof output>;
-      try {
-        const raw = await withTimeout(
-          ai.run(model, request, {
-            gateway: {
-              id: gatewayId,
-              skipCache: true,
-              collectLog: false,
-              metadata: { trial: "clipfeed-summary-canary", run: runId, role, attempt },
-            },
-          }),
-          remaining,
-          "Summary canary timed out.",
-        );
-        reply = output(raw, model);
-      } catch (error) {
-        console.warn(JSON.stringify({
-          event: "summary_canary_attempt",
-          runId,
-          model,
-          role,
-          attempt,
-          outcome: error instanceof Error && error.message === "Summary canary timed out."
-            ? "timeout"
-            : "request_error",
-          elapsedMs: Math.round(performance.now() - started),
-        }));
+      if (performance.now() >= deadline) break;
+      if (attempt === 2 && !await budget.reserve(1)) break;
+      // Reserving a retry may have consumed the rest of the deadline.
+      const timeout = deadline - performance.now();
+      if (attempt === 2 && timeout <= 0) {
+        await releaseUnused();
         break;
       }
-      const parsed = parseSummaryJsonWithDiagnostics(reply.text);
-      const validated = validateSummary(parsed.value, spec, parsed.diagnostics);
-      const accepted = reply.usable && !reply.truncated && validated.ok;
-      console.log(JSON.stringify({
-        event: "summary_canary_attempt",
-        runId,
-        model,
-        role,
-        attempt,
-        outcome: accepted
-          ? "valid"
-          : reply.truncated
-          ? "truncated"
-          : reply.usable
-          ? "invalid"
-          : "request_error",
-        elapsedMs: Math.round(performance.now() - started),
-        inputTokens: reply.inputTokens,
-        outputTokens: reply.outputTokens,
-      }));
-      if (accepted) return validated.value;
+      const started = performance.now();
+      const log = (outcome: string, tokens?: { inputTokens: unknown; outputTokens: unknown }) => {
+        console.log(JSON.stringify({
+          event: "summary_route_attempt",
+          runId,
+          model,
+          route,
+          role,
+          attempt,
+          outcome,
+          elapsedMs: Math.round(performance.now() - started),
+          ...tokens,
+        }));
+      };
+      let reply: Awaited<ReturnType<typeof requestGatewayText>>;
+      try {
+        reply = await withTimeout(
+          requestGatewayText(env, route, model, system, message, maxTokens, {
+            run: runId,
+            role,
+            attempt,
+          }),
+          timeout,
+          TIMEOUT,
+        );
+      } catch (error) {
+        const timedOut = error instanceof Error && error.message === TIMEOUT;
+        reason = timedOut
+          ? `workers ai error: ${TIMEOUT}`
+          : "workers ai error: summary request failed";
+        log(timedOut ? "timeout" : "request_error");
+        break;
+      }
+      const tokens = { inputTokens: reply.inputTokens, outputTokens: reply.outputTokens };
       if (reply.truncated) {
+        reason = TRUNCATION_ERROR_MESSAGE;
+        log("truncated", tokens);
         maxTokens = Math.min(
           MAX_TRUNCATION_RETRY_TOKENS,
           Math.round(maxTokens * TRUNCATION_RETRY_MULTIPLIER),
         );
-      } else if (reply.usable && !validated.ok) {
-        message = correctiveValidationMessage(user, validated.violations, spec);
-      } else {
+        continue;
+      }
+      if (!reply.usable) {
+        reason = "workers ai error: summary request failed";
+        log("request_error", tokens);
         break;
       }
+      const result = validate(reply.text);
+      log(result.ok ? "valid" : "invalid", tokens);
+      if (result.ok) return result.value;
+      reason = `summary validation: ${result.violations.join("; ")}`;
+      message = correctiveValidationMessage(user, result.violations, spec);
     }
     return null;
   }
 
-  const primary = await runRoute(LUNA);
-  if (primary) return { summary: primary, runId, model: LUNA };
-  const fallback = await runRoute(HAIKU);
-  if (!fallback) throw new Error("workers ai error: Luna canary and Haiku fallback failed");
-  return { summary: fallback, runId, model: HAIKU };
+  try {
+    if (primary) {
+      const summary = await runRoute(LUNA_MODEL, "primary");
+      if (summary) return { summary, model: LUNA_MODEL, runId };
+      unusedFallback = false;
+    }
+    const model = agent ? HAIKU_FALLBACK_MODEL : resolveChatModel(env.SUMMARY_MODEL);
+    const summary = await runRoute(model, agent ? "fallback" : "configured");
+    if (!summary) throw new Error(reason);
+    return { summary, model, runId };
+  } finally {
+    if (unusedFallback) await releaseUnused();
+  }
+}
+
+export function summarizeThroughGateway(
+  env: SummaryEnv,
+  article: Article,
+  budget: SummaryBudget,
+): Promise<{ summary: SummaryJson; model: string; runId: string }> {
+  const spec = deriveSummarySpec(
+    parseSummaryBodyTargetChars(env.SUMMARY_BODY_TARGET_CHARS),
+    "strict",
+  );
+  return generateWithFallback(
+    env,
+    budget,
+    article.addedVia,
+    article.priorViolationsKind === "faithfulness" ? "summary-remediation" : "summary",
+    spec,
+    buildSystemPrompt(spec),
+    buildUserMessage(
+      article.title,
+      article.text,
+      article.priorViolations,
+      article.priorViolationsKind,
+    ),
+    (raw) => {
+      const parsed = parseSummaryJsonWithDiagnostics(raw);
+      return validateSummary(parsed.value, spec, parsed.diagnostics);
+    },
+  );
+}
+
+export function translateThroughGateway(
+  env: SummaryEnv,
+  article: Article,
+  budget: SummaryBudget,
+): Promise<{ summary: EnglishFields; model: string; runId: string }> {
+  const spec = deriveSummarySpec(
+    parseSummaryBodyTargetChars(env.SUMMARY_BODY_TARGET_CHARS),
+    "strict",
+  );
+  return generateWithFallback(
+    env,
+    budget,
+    article.addedVia,
+    "translation",
+    spec,
+    buildEnglishSystemPrompt(spec),
+    buildEnglishUserMessage(article.title, article.text),
+    (raw) => {
+      const parsed = parseEnglishJsonWithDiagnostics(raw);
+      return validateEnglishFields(parsed.value, spec, parsed.diagnostics);
+    },
+  );
 }

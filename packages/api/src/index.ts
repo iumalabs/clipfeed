@@ -823,7 +823,14 @@ app.post("/api/admin/articles/:id/reverify", async (c) => {
   const fullText = article.full_text;
   const summaryJson = article.summary_json;
   c.executionCtx.waitUntil((async () => {
-    const result = await runFaithfulnessCheck(c.env.AI, judgeModel, fullText, summaryJson);
+    const result = await runFaithfulnessCheck(
+      c.env.AI,
+      judgeModel,
+      fullText,
+      summaryJson,
+      undefined,
+      c.env.CF_AI_GATEWAY_ID,
+    );
     await updateFaithfulnessOnly(c.env.DB, id, {
       verdict: result.verdict,
       json: result.json,
@@ -874,7 +881,7 @@ app.get("/api/admin/health-report", async (c) => {
     getFailureStats(c.env.DB),
     listLearnedThinHosts(c.env.CACHE),
     getLastAgentActivity(c.env.DB),
-    readSummaryBudgetUsage(c.env.CACHE, c.env.DAILY_SUMMARY_LIMIT),
+    readSummaryBudgetUsage(c.env),
     getFaithfulnessStats(c.env.DB),
     readFaithfulnessCallCount(c.env.CACHE),
     buildCurationBlockedReport(c.env),
@@ -1064,7 +1071,13 @@ app.post("/api/admin/embeddings/backfill", async (c) => {
       continue;
     }
     try {
-      const vector = await embedText(c.env.AI, model, text);
+      const vector = await embedText(
+        c.env.AI,
+        model,
+        text,
+        c.env.CF_AI_GATEWAY_ID,
+        "embed-backfill",
+      );
       await upsertArticleEmbedding(c.env.VECTORS, article.id, vector, {
         added_at: article.added_at,
         source: article.source,
@@ -1225,7 +1238,7 @@ export default {
         attempt: message.attempts,
       }));
       try {
-        await processQueueMessage(env, message.body, message.attempts);
+        await processQueueMessage(env, message.body);
         message.ack();
         console.log(JSON.stringify({
           event: "queue_done",

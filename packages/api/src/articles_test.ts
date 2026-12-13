@@ -1,4 +1,5 @@
 import "./env.d.ts";
+import { fakeGatewayAi } from "./testing/fake_gateway.ts";
 import { assertEquals, assertNotEquals } from "@std/assert";
 import { app } from "./index.ts";
 import { FakeD1 } from "./testing/fake_d1.ts";
@@ -159,13 +160,9 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
       },
     },
     ASSETS: { fetch: () => Promise.resolve(new Response("not used")) },
-    AI: {
-      run(): Promise<unknown> {
-        throw new Error("AI.run should not be called — these tests configure direct/gateway mode");
-      },
-    },
-    SUMMARY_MODEL: "test-model",
-    WORKERS_AI_MODEL: "test-workers-ai-model",
+    AI: fakeGatewayAi,
+    SUMMARY_MODEL: "anthropic/test-model",
+
     DAILY_SUMMARY_LIMIT: 50,
     PENDING_TIMEOUT_MIN: 10,
     QUEUE_WAIT_TIMEOUT_MIN: 30,
@@ -175,7 +172,7 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     SUMMARY_BODY_TARGET_CHARS: "1200",
     DIGEST_HOUR_UTC: "6",
     PUBLIC_BASE_URL: "",
-    ANTHROPIC_API_KEY: "test-key",
+
     ACCESS_TEAM_DOMAIN: TEAM_DOMAIN,
     ACCESS_AUD: AUD,
     // Off by default in this shared fixture (unlike production's "true"
@@ -219,7 +216,7 @@ function makeExecutionContext() {
 function stubFetch(opts: { anthropicText?: string; anthropicStatus?: number } = {}): () => void {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = ((input: string | URL | Request) => {
-    if (matchesHost(input, "api.anthropic.com")) {
+    if (matchesHost(input, "gateway.example.test")) {
       return Promise.resolve(
         new Response(
           JSON.stringify({
@@ -1364,7 +1361,7 @@ Deno.test("POST /api/admin/articles/:id/resummarize: ready -> resummarize -> rea
   function isAnthropicUrl(input: string | URL | Request): boolean {
     try {
       const url = input instanceof Request ? new URL(input.url) : new URL(input);
-      return url.protocol === "https:" && url.hostname === "api.anthropic.com";
+      return url.protocol === "https:" && url.hostname === "gateway.example.test";
     } catch {
       return false;
     }

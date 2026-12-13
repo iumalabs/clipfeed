@@ -3,29 +3,16 @@
 #
 # In production, set secrets with `wrangler secret put <NAME>` instead.
 
-# LLM mode (see README "LLM modes" for details). ClipFeed already works with
-# NEITHER of the below set — it falls back to the free Workers AI default via
-# the native AI binding, no config needed. Set one of these to upgrade to a
-# real Claude model.
-
-# --- AI Gateway mode (recommended upgrade): route calls through Cloudflare ---
-# --- AI Gateway. Uncomment both and leave ANTHROPIC_API_KEY empty, unless ---
-# --- you want a per-request BYOK passthrough alongside the gateway. ---
-# AI_GATEWAY_URL=https://gateway.ai.cloudflare.com/v1/<account_id>/<gateway_id>/anthropic
-# CF_AIG_TOKEN=
-
-# --- Direct mode: call api.anthropic.com straight. ---
-# Get a key at https://console.anthropic.com/
-# ANTHROPIC_API_KEY=
+# Authenticated AI Gateway with Unified Billing credits, Workers AI billing
+# set to Unified billing, and no stored provider keys.
+# CF_AI_GATEWAY_ID=default
 
 # Optional local overrides of the [vars] defaults in wrangler.toml.
-# SUMMARY_MODEL=claude-haiku-4-5-20251001
-# WORKERS_AI_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast
-# RANK_MODEL=claude-haiku-4-5-20251001
-# RANK_WORKERS_AI_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast
+# SUMMARY_MODEL=anthropic/claude-haiku-4.5
+# RANK_MODEL=anthropic/claude-haiku-4.5
 # DAILY_SUMMARY_LIMIT=80
-# PENDING_TIMEOUT_MIN=8
-# QUEUE_WAIT_TIMEOUT_MIN=60
+# PENDING_TIMEOUT_MIN=12
+# QUEUE_WAIT_TIMEOUT_MIN=90
 
 # How much summary you want to read: target TOTAL body length in characters
 # (all paragraphs, per language) — the prompt and validation both derive
@@ -53,9 +40,7 @@
 # afterward auto-archives (never shown to readers), an owner-added one
 # always stays visible regardless of verdict. Never repeats, even across a
 # later resummarize or heal cycle. FAITHFULNESS_JUDGE_MODEL is the Workers
-# AI model id to judge with; same default as WORKERS_AI_MODEL above but a
-# separate setting, since an owner running Claude via gateway/direct for
-# summarization still wants a specific Llama judge model.
+# AI model ID to use for judging through AI Gateway, independent of summarization.
 # FAITHFULNESS_CHECK=true
 # FAITHFULNESS_ENFORCE=true
 # FAITHFULNESS_JUDGE_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast

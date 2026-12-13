@@ -1,4 +1,5 @@
 import "../env.d.ts";
+import { fakeGatewayAi } from "../testing/fake_gateway.ts";
 import { assertEquals } from "@std/assert";
 import { runHealingJob } from "./healing.ts";
 import { insertPendingArticle, markArticleFailed } from "../articles/db.ts";
@@ -56,7 +57,7 @@ function stubFetch(): () => void {
     let isAnthropicApi = false;
     try {
       const parsed = new URL(input.toString());
-      isAnthropicApi = parsed.protocol === "https:" && parsed.hostname === "api.anthropic.com";
+      isAnthropicApi = parsed.protocol === "https:" && parsed.hostname === "gateway.example.test";
     } catch {
       isAnthropicApi = false;
     }
@@ -83,9 +84,9 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     DB: new FakeD1(),
     CACHE: new FakeKv(),
     ASSETS: { fetch: () => Promise.resolve(new Response("not used")) },
-    AI: { run: () => Promise.reject(new Error("AI.run should not be called in these tests")) },
-    SUMMARY_MODEL: "test-model",
-    WORKERS_AI_MODEL: "test-workers-ai-model",
+    AI: fakeGatewayAi,
+    SUMMARY_MODEL: "anthropic/test-model",
+
     DAILY_SUMMARY_LIMIT: 50,
     PENDING_TIMEOUT_MIN: 10,
     QUEUE_WAIT_TIMEOUT_MIN: 30,
@@ -95,7 +96,7 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     AGENT_DAILY_PICKS: "10",
     SUMMARY_BODY_TARGET_CHARS: "1200",
     DIGEST_HOUR_UTC: "6",
-    ANTHROPIC_API_KEY: "test-key",
+
     ...overrides,
   };
 }
@@ -448,7 +449,7 @@ Deno.test("runHealingJob end-to-end: a 'content' failure heals to 'ready', and t
     const url = input.toString();
     let isAnthropicApi = false;
     try {
-      isAnthropicApi = new URL(url).hostname === "api.anthropic.com";
+      isAnthropicApi = new URL(url).hostname === "gateway.example.test";
     } catch {
       isAnthropicApi = false;
     }

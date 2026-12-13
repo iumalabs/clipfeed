@@ -77,9 +77,11 @@ server or network access. Show metrics and details in HTML. The Deno command sho
 status and report path. A structured `report.json` should allow rebuilding the HTML without calling
 the models again.
 
-Set `CF_AI_GATEWAY_ID`, `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN` with `Workers AI Read`
-permission for inference. The Gateway must have access to the selected providers and their billing.
-The `report.json` file is sufficient to rebuild the HTML report.
+Set `CF_AI_GATEWAY_ID`, `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN`. The token needs
+`Workers AI Read` for inference, read access to AI Gateway settings and provider configurations, and
+D1 read access for sampling commands. Before inference the runner checks that the Gateway is
+authenticated, allows Unified Billing, bills Workers AI through Unified Billing, and has no stored
+provider keys. The `report.json` file is sufficient to rebuild the HTML report.
 
 ```sh
 deno task eval:models run --split pilot --out-dir .clipfeed-eval/pilot-run
@@ -256,35 +258,29 @@ Keep the snapshot, source text, replies and reviews in the ignored evaluation di
 usage-based costs as estimates and check actual Gateway usage during any live trial. A live shadow
 trial must preserve the publishing route and record the candidate's success, retry rate and quality.
 
-### Luna production canary
+### Verify the Luna production rollout
 
-The upstream GitHub production deploy sets `SUMMARY_CANARY_PERCENT = "5"` and uses the `default`
-Gateway. Only new agent articles on their first queue delivery are eligible. Enrollment uses a
-stable hash of the article ID. `SUMMARY_CANARY_UNTIL` ends enrollment at 15:30 UTC on December
-19, 2026. An unset, invalid, or expired cutoff selects the control route, as does a share of zero.
-The allowed share is 0–10 percent. `wrangler.toml` defaults to zero for local deployments and forks.
+This rollout replaces the former 5% canary. GPT-6 Luna handles agent summaries, redelivery,
+resummarization, and faithfulness regeneration. Haiku 5.5 is reserved as fallback for each
+generation, or used first when only one slot remains. Each model has a 60-second application
+deadline across at most two calls. Every attempted inference counts against the UTC summary budget;
+a successful Luna response returns the unused fallback reservation. Existing faithfulness and
+publishing checks still apply.
 
-Luna and Haiku both use the configured Gateway through the Worker AI binding with
-`collectLog: false`. For Unified Billing requests, Gateway logs retain operational metadata and cost
-while omitting request and response bodies. See
-[Cloudflare AI Gateway Logging](https://developers.cloudflare.com/ai-gateway/observability/logging/).
-
-Luna gets one initial call and one correction or truncation retry. If it still fails, the first
-Haiku 5.5 call uses the existing summary budget reservation. Luna calls and the optional second
-Haiku call each require their own budget slots. Each model gets at most 60 seconds of application
-wait time across its calls. A timed-out binding request can still incur provider usage. A candidate
-result goes through the same faithfulness and publishing checks as any other article.
-
-For each `summary_canary_attempt`, use the `runId`, `role`, and `attempt` fields to match the
-Gateway metadata `trial=clipfeed-summary-canary`, `run`, `role`, and `attempt`. The pipeline summary
-event records `canaryRunId` for the resulting article. Compare validation failures, retries,
-latency, and material errors with the control route. Sum Gateway costs across all attempts for each
-valid article, then reconcile with
-[Unified Billing usage history](https://developers.cloudflare.com/api/ai-gateway/billing/methods/usage-history/).
-Set `SUMMARY_CANARY_PERCENT` to `0` in the upstream deploy command and redeploy to stop enrollment
-before the cutoff. Roll back if both trial models fail on an eligible article or newly observed
-material errors make the route unsuitable for publication. Use the reviewed production examples and
-attempt metrics to build an HTML report before making a rollout decision.
+1. Verify that `CF_AI_GATEWAY_ID` names an authenticated Gateway with no stored provider keys,
+   `byok_only=false`, and `workers_ai_billing_mode=unified`. Provider keys in requests or in
+   [Gateway BYOK](https://developers.cloudflare.com/ai-gateway/features/unified-billing/#credential-precedence)
+   take precedence over credits.
+2. After the production CI deployment, verify the active Worker version and check a successful agent
+   summary, fallback, ranking, source verification, embeddings and evaluation. Gateway logs have
+   `app=clipfeed` and a `route` marker. Summary attempts add `run`, `role` and `attempt`, which
+   match Worker `summary_route_attempt` events. Third-party calls should show `wholesale=true` and
+   no `byok`; verify the Workers AI charge against Gateway billing and recorded model usage. Payload
+   logging should be disabled.
+3. After confirming traffic has moved away from the old Gateway, remove the ClipFeed Anthropic
+   provider configuration and any remaining app or CI secret used to pass that provider key. Keep
+   Cloudflare authentication and deployment tokens. For a rollback, use a version or fix that still
+   uses the new Gateway; the old BYOK path is no longer available after cleanup.
 
 Work order: **1 → 2 → 3 and 4 → 5**. The first checkpoint is an HTML report in a browser for five D1
 articles, comparing the baseline with all five candidates, plus a list of errors to add to the

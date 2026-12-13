@@ -81,7 +81,7 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     ASSETS: { fetch: () => Promise.resolve(new Response("<html>spa shell</html>")) },
     AI: { run: () => Promise.reject(new Error("AI.run should not be called in these tests")) },
     SUMMARY_MODEL: "test-model",
-    WORKERS_AI_MODEL: "test-workers-ai-model",
+
     DAILY_SUMMARY_LIMIT: 50,
     PENDING_TIMEOUT_MIN: 10,
     QUEUE_WAIT_TIMEOUT_MIN: 30,

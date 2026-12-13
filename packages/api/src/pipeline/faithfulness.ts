@@ -1,4 +1,5 @@
 import "../env.d.ts";
+import { runGatewayModel } from "./ai-gateway.ts";
 import type {
   FaithfulnessClaimResult,
   FaithfulnessJson,
@@ -239,10 +240,18 @@ const JUDGE_CALL_TIMEOUT_MS = 90_000;
 // object directly" (see summarize.ts's parseWorkersAiResultWithDiagnostics
 // doc comment) — the RU/EN summarization parsers already handled that case
 // correctly; the judge parser alone did not.
-async function callJudgeOnce(ai: Ai, model: string, prompt: string): Promise<unknown | null> {
+async function callJudgeOnce(
+  ai: Ai,
+  model: string,
+  prompt: string,
+  gatewayId: string | undefined,
+): Promise<unknown | null> {
   try {
     const result = await withTimeout(
-      ai.run(model, { messages: [{ role: "user", content: prompt }], max_tokens: 2000 }),
+      runGatewayModel(ai, gatewayId, "faithfulness", model, {
+        messages: [{ role: "user", content: prompt }],
+        max_tokens: 2000,
+      }),
       JUDGE_CALL_TIMEOUT_MS,
       `judge timed out after ${JUDGE_CALL_TIMEOUT_MS}ms`,
     );
@@ -283,18 +292,19 @@ export async function runFaithfulnessCheck(
   source: string,
   summary: SummaryJson,
   now: Date = new Date(),
+  gatewayId?: string,
 ): Promise<FaithfulnessCheckResult> {
   const claimsInput = buildFaithfulnessClaims(summary);
   const prompt = buildFaithfulnessJudgePrompt(claimsInput, source);
   const checkedAt = now.toISOString();
 
-  const firstRaw = await callJudgeOnce(ai, model, prompt);
+  const firstRaw = await callJudgeOnce(ai, model, prompt, gatewayId);
   let parsed = firstRaw ? parseJudgeResponse(firstRaw) : null;
 
   if (!parsed) {
     const correctivePrompt =
       `${prompt}\n\nYour previous response was not valid JSON matching the required schema. Respond again with ONLY the corrected JSON object and nothing else.`;
-    const retryRaw = await callJudgeOnce(ai, model, correctivePrompt);
+    const retryRaw = await callJudgeOnce(ai, model, correctivePrompt, gatewayId);
     parsed = retryRaw ? parseJudgeResponse(retryRaw) : null;
   }
 
