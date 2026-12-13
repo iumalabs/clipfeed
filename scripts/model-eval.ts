@@ -1,6 +1,6 @@
 import { dirname, join } from "node:path";
 import { type CloudflareAccess, object, readDataset, sampleD1 } from "./model-eval/dataset.ts";
-import { models, requestModel } from "./model-eval/providers.ts";
+import { models, requestModel, requireUnifiedGateway } from "./model-eval/providers.ts";
 import { renderFaithfulnessReport } from "./model-eval/faithfulness-report.ts";
 import { faithfulnessModels, runFaithfulnessEval } from "./model-eval/faithfulness-run.ts";
 import {
@@ -42,6 +42,10 @@ function env(name: string): string {
 
 function access(): CloudflareAccess {
   return { account: env("CLOUDFLARE_ACCOUNT_ID"), token: env("CLOUDFLARE_API_TOKEN") };
+}
+
+function gatewayAccess() {
+  return requireUnifiedGateway({ ...access(), gateway: env("CF_AI_GATEWAY_ID") });
 }
 
 async function writePrivate(
@@ -111,7 +115,7 @@ async function main(args: string[]): Promise<void> {
     const dataset = validateRankerDataset(
       JSON.parse(await Deno.readTextFile(datasetPath)),
     );
-    const gateway = { ...access(), gateway: env("CF_AI_GATEWAY_ID") };
+    const gateway = await gatewayAccess();
     const outDir = flags.get("--out-dir") ??
       join(".clipfeed-eval", `ranker-${new Date().toISOString().replaceAll(":", "-")}`);
     await Deno.mkdir(outDir, { recursive: true, mode: 0o700 });
@@ -186,7 +190,7 @@ async function main(args: string[]): Promise<void> {
     ) {
       throw new Error("Choose ru, en, or ru,en for --languages.");
     }
-    const gateway = { ...access(), gateway: env("CF_AI_GATEWAY_ID") };
+    const gateway = await gatewayAccess();
     const outDir = flags.get("--out-dir") ??
       join(".clipfeed-eval", new Date().toISOString().replaceAll(":", "-"));
     await Deno.mkdir(dirname(outDir), { recursive: true, mode: 0o700 });
@@ -300,7 +304,7 @@ async function main(args: string[]): Promise<void> {
     const modelIds = flags.get("--models")?.split(",") ??
       faithfulnessModels.map((model) => model.id);
     const run = await runFaithfulnessEval(
-      { ...access(), gateway: env("CF_AI_GATEWAY_ID") },
+      await gatewayAccess(),
       dataset,
       modelIds,
     );
@@ -327,13 +331,13 @@ async function main(args: string[]): Promise<void> {
     const flags = options(rest, ["--size", "--days", "--out-dir"]);
     const size = Number(flags.get("--size") ?? "10");
     const days = Number(flags.get("--days") ?? "30");
+    const gateway = await gatewayAccess();
     const dataset = await sampleFaithfulnessShadow(
-      { ...access(), gateway: env("CF_AI_GATEWAY_ID") },
+      gateway,
       env("CLIPFEED_D1_ID"),
       size,
       days,
     );
-    const gateway = { ...access(), gateway: env("CF_AI_GATEWAY_ID") };
     const run = await runFaithfulnessShadow(gateway, dataset);
     const outDir = flags.get("--out-dir") ??
       join(

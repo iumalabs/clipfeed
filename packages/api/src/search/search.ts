@@ -193,7 +193,7 @@ export async function searchArticles(
   let vector: number[];
   try {
     const model = resolveEmbeddingModel(env.EMBEDDING_MODEL);
-    vector = await embedText(env.AI, model, q);
+    vector = await embedText(env.AI, model, q, env.CF_AI_GATEWAY_ID, "embed-search");
   } catch (err) {
     console.warn(JSON.stringify({
       event: "search_embed_failed",

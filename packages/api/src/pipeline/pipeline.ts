@@ -6,16 +6,17 @@ import { classifyArticleContent } from "./article-classifier.ts";
 import { type BuyingGuideSignals, detectBuyingGuideSignals } from "./buying-guide-signals.ts";
 import {
   deriveSummarySpec,
-  generateEnglishFields,
   parseMinExtractedChars,
   parseSummaryBodyTargetChars,
   type PriorViolationsKind,
   renderSummaryMarkdown,
-  summarizeArticle,
-  summarizeArticleWithWorkersAi,
 } from "./summarize.ts";
-import { tryConsumeSummaryBudget } from "./cost-guard.ts";
-import { summarizeCanaryArticle, summaryCanaryGateway } from "./summary-canary.ts";
+import {
+  createSummaryBudget,
+  readSummaryBudgetUsage,
+  SummaryBudgetExhausted,
+} from "./cost-guard.ts";
+import { summarizeThroughGateway, translateThroughGateway } from "./summary-canary.ts";
 import {
   markArticleFailed,
   markArticleReady,
@@ -74,7 +75,6 @@ export interface PipelineInput {
   // runFaithfulnessStage records a fresh verdict but never repairs/
   // regenerates or re-evaluates the agent/owner archive decision again.
   alreadyEnforced: boolean;
-  processingAttempt?: number;
 }
 
 export function mergeTags(requestTags: string[], modelTags: string[]): string[] {
@@ -99,105 +99,36 @@ export function resolvePriorViolations(
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-export type ProviderMode = "gateway" | "direct" | "workers-ai";
-
-export interface ProviderModeConfig {
-  aiGatewayUrl?: string;
-  cfAigToken?: string;
-  anthropicApiKey?: string;
-}
-
-function isSet(value: string | undefined): boolean {
-  return (value ?? "").trim().length > 0;
-}
-
-// A mode is only eligible when its configuration is COMPLETE — a partial
-// config (e.g. AI_GATEWAY_URL with no credential, or a bare CF_AIG_TOKEN
-// with no URL) must never be treated as "configured", since that produces a
-// silent 401 instead of a working fallback. Priority: gateway > direct >
-// Workers AI (which needs no configuration at all, so it's always eligible
-// as the final fallback).
-export function selectProviderMode(config: ProviderModeConfig): ProviderMode {
-  const gatewayUrl = isSet(config.aiGatewayUrl);
-  const gatewayToken = isSet(config.cfAigToken);
-  const apiKey = isSet(config.anthropicApiKey);
-
-  if (gatewayUrl && (gatewayToken || apiKey)) {
-    return "gateway";
-  }
-  if (apiKey) {
-    return "direct";
-  }
-  return "workers-ai";
-}
-
-async function runSummarizationForMode(
-  mode: ProviderMode,
-  env: Env,
-  title: string,
-  text: string,
-  priorViolations?: string,
-  priorViolationsKind: PriorViolationsKind = "content",
-): Promise<SummaryJson> {
-  const targetTotalChars = parseSummaryBodyTargetChars(env.SUMMARY_BODY_TARGET_CHARS);
-  if (mode === "gateway") {
-    return await summarizeArticle(
-      {
-        apiKey: env.ANTHROPIC_API_KEY,
-        aiGatewayUrl: env.AI_GATEWAY_URL,
-        aiGatewayToken: env.CF_AIG_TOKEN,
-        model: env.SUMMARY_MODEL,
-      },
-      title,
-      text,
-      targetTotalChars,
-      priorViolations,
-      priorViolationsKind,
-    );
-  }
-  if (mode === "direct") {
-    return await summarizeArticle(
-      { apiKey: env.ANTHROPIC_API_KEY, model: env.SUMMARY_MODEL },
-      title,
-      text,
-      targetTotalChars,
-      priorViolations,
-      priorViolationsKind,
-    );
-  }
-  return await summarizeArticleWithWorkersAi(
-    env.AI,
-    env.WORKERS_AI_MODEL,
-    title,
-    text,
-    targetTotalChars,
-    priorViolations,
-    priorViolationsKind,
-  );
-}
-
 export async function runSummarization(
   env: Env,
   title: string,
   text: string,
-): Promise<SummaryJson> {
-  const mode = selectProviderMode({
-    aiGatewayUrl: env.AI_GATEWAY_URL,
-    cfAigToken: env.CF_AIG_TOKEN,
-    anthropicApiKey: env.ANTHROPIC_API_KEY,
-  });
-  return await runSummarizationForMode(mode, env, title, text);
+  addedVia = "manual",
+  priorViolations?: string,
+  priorViolationsKind: PriorViolationsKind = "content",
+): ReturnType<typeof summarizeThroughGateway> {
+  return await summarizeThroughGateway(
+    env,
+    { title, text, addedVia, priorViolations, priorViolationsKind },
+    createSummaryBudget(env),
+  );
 }
 
-// Llama's context window is meaningfully smaller than what gateway/direct
-// Claude models accept — cap Workers AI's input text further than extract.ts's
-// general MAX_TEXT_CHARS (30k, unchanged) to avoid an oversized-input
-// failure on that path. Raised from 16k to 24k alongside the richer
-// body-paragraph summary schema (see summarize.ts) — more source text gives
-// the model more to draw the extra detail from; the queue consumer (not
-// ctx.waitUntil()) absorbs the resulting latency, see this task's latency
-// measurement note.
-const MAX_TEXT_CHARS_WORKERS_AI = 24_000;
+async function markPipelineFailure(env: Env, id: string, stage: string, error: unknown) {
+  let reason: string;
+  if (error instanceof SummaryBudgetExhausted) {
+    reason = "daily-limit";
+    const usage = await readSummaryBudgetUsage(env).catch(() => ({
+      limit: env.DAILY_SUMMARY_LIMIT,
+    }));
+    logStage(id, "budget", performance.now(), { outcome: "exhausted", during: stage, ...usage });
+  } else {
+    const message = error instanceof Error ? error.message : String(error);
+    reason = `internal: ${stage}: ${message}`.slice(0, 200);
+  }
+  await markArticleFailed(env.DB, id, reason);
+  return reason;
+}
 
 function byteLength(s: string): number {
   return new TextEncoder().encode(s).length;
@@ -291,7 +222,6 @@ function checkBuyingGuidePostSummary(summary: SummaryJson): BuyingGuideSignals {
 async function runFaithfulnessStage(
   env: Env,
   id: string,
-  mode: ProviderMode,
   title: string,
   text: string,
   summary: SummaryJson,
@@ -313,7 +243,14 @@ async function runFaithfulnessStage(
   const judgeModel = resolveFaithfulnessJudgeModel(env.FAITHFULNESS_JUDGE_MODEL);
 
   const firstStart = performance.now();
-  const first = await runFaithfulnessCheck(env.AI, judgeModel, text, summary);
+  const first = await runFaithfulnessCheck(
+    env.AI,
+    judgeModel,
+    text,
+    summary,
+    undefined,
+    env.CF_AI_GATEWAY_ID,
+  );
   await incrementFaithfulnessCallCounter(env.CACHE);
   logStage(id, "faithfulness", firstStart, { verdict: first.verdict, ...first.counts });
 
@@ -333,7 +270,7 @@ async function runFaithfulnessStage(
   // --- Single remediation attempt ---
 
   const targetTotalChars = parseSummaryBodyTargetChars(env.SUMMARY_BODY_TARGET_CHARS);
-  const spec = deriveSummarySpec(targetTotalChars, mode === "workers-ai" ? "relaxed" : "strict");
+  const spec = deriveSummarySpec(targetTotalChars, "strict");
   const repaired = tryRepairUnfaithfulBullets(summary, first.json, spec.minBullets);
   if (repaired) {
     console.log(JSON.stringify({
@@ -353,16 +290,23 @@ async function runFaithfulnessStage(
   }
 
   const violations = buildFaithfulnessRetryViolations(summary, first.json);
-  const retriedSummary = await runSummarizationForMode(
-    mode,
+  const { summary: retriedSummary } = await runSummarization(
     env,
     title,
     text,
+    addedVia,
     violations,
     "faithfulness",
   );
   const secondStart = performance.now();
-  const second = await runFaithfulnessCheck(env.AI, judgeModel, text, retriedSummary);
+  const second = await runFaithfulnessCheck(
+    env.AI,
+    judgeModel,
+    text,
+    retriedSummary,
+    undefined,
+    env.CF_AI_GATEWAY_ID,
+  );
   await incrementFaithfulnessCallCounter(env.CACHE);
   logStage(id, "faithfulness", secondStart, {
     verdict: second.verdict,
@@ -440,7 +384,7 @@ async function runEmbedStage(
       return;
     }
     const model = resolveEmbeddingModel(env.EMBEDDING_MODEL);
-    const values = await embedText(env.AI, model, text);
+    const values = await embedText(env.AI, model, text, env.CF_AI_GATEWAY_ID, "embed-article");
     await upsertArticleEmbedding(env.VECTORS, id, values, {
       added_at: meta.addedAt,
       source: meta.source,
@@ -576,49 +520,19 @@ export async function runArticlePipeline(env: Env, input: PipelineInput): Promis
       return;
     }
 
-    const mode = selectProviderMode({
-      aiGatewayUrl: env.AI_GATEWAY_URL,
-      cfAigToken: env.CF_AIG_TOKEN,
-      anthropicApiKey: env.ANTHROPIC_API_KEY,
-    });
-    const text = mode === "workers-ai"
-      ? extracted.textContent.slice(0, MAX_TEXT_CHARS_WORKERS_AI)
-      : extracted.textContent;
-
-    stage = "budget";
-    const budgetStart = performance.now();
-    const budget = await tryConsumeSummaryBudget(env.CACHE, env.DAILY_SUMMARY_LIMIT);
-    if (!budget.ok) {
-      // The owner's own report on this: three consecutive retries each
-      // completed in ~1-1.3s with stages fetch->extract->done and no
-      // summarize stage at all — silently indistinguishable from any other
-      // fast-failing run without this line, costing a debugging session.
-      logStage(input.id, stage, budgetStart, {
-        outcome: "exhausted",
-        used: budget.used,
-        limit: budget.limit,
-      });
-      await markArticleFailed(env.DB, input.id, "daily-limit");
-      return;
-    }
-
+    const text = extracted.textContent;
     stage = "summarize";
     const summarizeStart = performance.now();
-    const canaryGateway = summaryCanaryGateway(env, input);
-    const canary = canaryGateway
-      ? await summarizeCanaryArticle(env.AI, canaryGateway, {
-        title,
-        text,
-        targetBodyChars: parseSummaryBodyTargetChars(env.SUMMARY_BODY_TARGET_CHARS),
-      }, async () => (await tryConsumeSummaryBudget(env.CACHE, env.DAILY_SUMMARY_LIMIT)).ok)
-      : null;
-    const summary = canary?.summary ??
-      await runSummarizationForMode(mode, env, title, text, input.priorViolations);
+    const { summary, model, runId } = await runSummarization(
+      env,
+      title,
+      text,
+      input.addedVia,
+      input.priorViolations,
+    );
     logStage(input.id, stage, summarizeStart, {
-      mode,
-      ...(canary
-        ? { route: "summary-canary", canaryRunId: canary.runId, model: canary.model }
-        : {}),
+      model,
+      runId,
       text_chars: text.length,
       informed_retry: Boolean(input.priorViolations),
     });
@@ -642,7 +556,6 @@ export async function runArticlePipeline(env: Env, input: PipelineInput): Promis
     const faithfulness = await runFaithfulnessStage(
       env,
       input.id,
-      mode,
       title,
       text,
       summary,
@@ -688,9 +601,7 @@ export async function runArticlePipeline(env: Env, input: PipelineInput): Promis
     await runImageStage(env, input.id, html, input.url);
     await runImmediatePublishStage(env, input.id, input.addedVia);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    const reason = `internal: ${stage}: ${message}`.slice(0, 200);
-    await markArticleFailed(env.DB, input.id, reason);
+    const reason = await markPipelineFailure(env, input.id, stage, err);
     // Covers the fetch: upstream responded 403/402 (paywall) case — the
     // insufficient-text case above already returns before reaching here.
     // A safe no-op for every other failure shape: autoblockSignalWeight
@@ -744,40 +655,20 @@ export interface ResummarizeInput {
 // caught exception ends the row 'failed' with an 'internal: <stage>:
 // <message>' reason instead of leaving it 'pending'.
 export async function runResummarization(env: Env, input: ResummarizeInput): Promise<void> {
-  let stage = "budget";
+  let stage = "summarize";
   try {
-    const mode = selectProviderMode({
-      aiGatewayUrl: env.AI_GATEWAY_URL,
-      cfAigToken: env.CF_AIG_TOKEN,
-      anthropicApiKey: env.ANTHROPIC_API_KEY,
-    });
-    const text = mode === "workers-ai"
-      ? input.fullText.slice(0, MAX_TEXT_CHARS_WORKERS_AI)
-      : input.fullText;
-
-    const budgetStart = performance.now();
-    const budget = await tryConsumeSummaryBudget(env.CACHE, env.DAILY_SUMMARY_LIMIT);
-    if (!budget.ok) {
-      logStage(input.id, stage, budgetStart, {
-        outcome: "exhausted",
-        used: budget.used,
-        limit: budget.limit,
-      });
-      await markArticleFailed(env.DB, input.id, "daily-limit");
-      return;
-    }
-
-    stage = "summarize";
+    const text = input.fullText;
     const summarizeStart = performance.now();
-    const summary = await runSummarizationForMode(
-      mode,
+    const { summary, model, runId } = await runSummarization(
       env,
       input.title,
       text,
+      input.addedVia,
       input.priorViolations,
     );
     logStage(input.id, stage, summarizeStart, {
-      mode,
+      model,
+      runId,
       text_chars: text.length,
       informed_retry: Boolean(input.priorViolations),
     });
@@ -800,7 +691,6 @@ export async function runResummarization(env: Env, input: ResummarizeInput): Pro
     const faithfulness = await runFaithfulnessStage(
       env,
       input.id,
-      mode,
       input.title,
       text,
       summary,
@@ -840,9 +730,7 @@ export async function runResummarization(env: Env, input: ResummarizeInput): Pro
     });
     await runImmediatePublishStage(env, input.id, input.addedVia);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    const reason = `internal: ${stage}: ${message}`.slice(0, 200);
-    await markArticleFailed(env.DB, input.id, reason);
+    await markPipelineFailure(env, input.id, stage, err);
   }
 }
 
@@ -850,6 +738,7 @@ export interface EnglishTranslationInput {
   id: string;
   title: string;
   fullText: string;
+  addedVia: string;
 }
 
 // Task 35 Part A §3: generates and merges ONLY the EN summary fields for
@@ -867,17 +756,11 @@ export async function runEnglishTranslation(
 ): Promise<void> {
   const startedAt = performance.now();
   try {
-    const mode = selectProviderMode({
-      aiGatewayUrl: env.AI_GATEWAY_URL,
-      cfAigToken: env.CF_AIG_TOKEN,
-      anthropicApiKey: env.ANTHROPIC_API_KEY,
-    });
-    const targetTotalChars = parseSummaryBodyTargetChars(env.SUMMARY_BODY_TARGET_CHARS);
-    const text = mode === "workers-ai"
-      ? input.fullText.slice(0, MAX_TEXT_CHARS_WORKERS_AI)
-      : input.fullText;
-
-    const fields = await generateEnglishFields(mode, env, input.title, text, targetTotalChars);
+    const { summary: fields, model, runId } = await translateThroughGateway(
+      env,
+      { title: input.title, text: input.fullText, addedVia: input.addedVia },
+      createSummaryBudget(env),
+    );
     await mergeEnglishFields(
       env.DB,
       input.id,
@@ -885,7 +768,7 @@ export async function runEnglishTranslation(
       renderSummaryMarkdown(fields.tldr_en, fields.bullets_en),
       new Date().toISOString(),
     );
-    logStage(input.id, "translate", startedAt, { mode });
+    logStage(input.id, "translate", startedAt, { model, runId });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(JSON.stringify({ event: "translate_failed", id: input.id, error: message }));

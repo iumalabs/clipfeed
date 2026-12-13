@@ -177,6 +177,7 @@ export interface PoolDedupDrop {
 // nothing crashes, no extra Workers AI calls are made.
 export interface SemanticDedupConfig {
   ai: Ai;
+  gatewayId?: string;
   vectors: VectorizeIndex | undefined;
   model: string;
   maxCandidates: number;
@@ -267,7 +268,13 @@ async function applySemanticDedup(
 
     let vector: number[];
     try {
-      vector = await embedText(semantic.ai, semantic.model, text);
+      vector = await embedText(
+        semantic.ai,
+        semantic.model,
+        text,
+        semantic.gatewayId,
+        "embed-dedup",
+      );
     } catch (err) {
       console.warn(JSON.stringify({
         event: "pool_dedup_semantic_embed_failed",
@@ -518,6 +525,7 @@ export type CandidatePoolEnv =
     Env,
     | "DB"
     | "AI"
+    | "CF_AI_GATEWAY_ID"
     | "VECTORS"
     | "EMBEDDING_MODEL"
     | "SEMANTIC_DEDUP_MAX_CANDIDATES"
@@ -541,6 +549,7 @@ export async function buildConfiguredCandidatePool(
     now,
     {
       ai: env.AI,
+      gatewayId: env.CF_AI_GATEWAY_ID,
       vectors: env.VECTORS,
       model: resolveEmbeddingModel(env.EMBEDDING_MODEL),
       maxCandidates: parseSemanticDedupMaxCandidates(env.SEMANTIC_DEDUP_MAX_CANDIDATES),

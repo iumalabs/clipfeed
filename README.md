@@ -13,9 +13,8 @@
 [![Last commit](https://img.shields.io/github/last-commit/iumalabs/clipfeed)](https://github.com/iumalabs/clipfeed/commits/main)
 
 A personal article-digest web app. Save articles (via a Chrome extension, Telegram, or an automated
-agent); the backend extracts text and generates Russian + English AI summaries (Cloudflare Workers
-AI by default, or Claude via direct API or AI Gateway — see "LLM modes" below); a minimalist SPA
-shows them as a Medium-like single-column feed.
+agent); the backend extracts text and generates Russian + English AI summaries through Cloudflare AI
+Gateway Unified Billing. A minimalist SPA shows them as a Medium-like single-column feed.
 
 Runs as a single Cloudflare Worker (Workers Static Assets) serving both the JSON API (Hono) and the
 SPA. Storage is Cloudflare D1 + KV. Deno is the task runner, formatter, linter, and test runner;
@@ -148,47 +147,29 @@ fork's docs private too, add `/docs` and `/openapi.json` as additional paths on 
 application; this isn't automatic, since a public repo needs its documentation to stay readable by
 default.
 
-## LLM modes
+## Model routing
 
-ClipFeed picks a summarization backend at request time, in this priority order:
+The Worker sends summaries, ranking, source verification, and embeddings through its `AI` binding to
+`CF_AI_GATEWAY_ID`. Use an authenticated Gateway with Unified Billing credits, Workers AI billing
+set to **Unified billing**, and no stored provider keys. Cloudflare resolves caller and stored
+provider keys ahead of Unified Billing. See [Deploy your own (fork)](#deploy-your-own-fork).
 
-1. **Workers AI (default)** — zero config, free tier (10k neurons/day), works immediately after
-   `deno task deploy` with no secrets set. Uses Cloudflare's
-   `@cf/meta/llama-3.3-70b-instruct-fp8-fast` via the native `AI` binding declared in
-   `wrangler.toml`. Quality is noticeably below Claude for nuanced summarization — good enough to
-   try the app out, not the last word (see "Two validation tiers" below for exactly how this plays
-   out).
-2. **AI Gateway (recommended upgrade)** — routes calls through Cloudflare AI Gateway to a real
-   Claude model, with usage/cost visibility and key rotation without a redeploy. Set secret
-   `AI_GATEWAY_URL` to your gateway's Anthropic-provider endpoint — it must already end in
-   `/anthropic` (ClipFeed appends `/v1/messages` itself, not the whole path):
-   `https://gateway.ai.cloudflare.com/v1/<account_id>/<gateway_id>/anthropic` (see
-   `.dev.vars.example`). Add `CF_AIG_TOKEN` too if the gateway requires auth. The actual model
-   called is `SUMMARY_MODEL` ([vars] in `wrangler.toml`, default `claude-haiku-4-5-20251001`) —
-   change that value for a different Claude model; no secret needed, since it's not sensitive.
-3. **Direct Anthropic** — calls `api.anthropic.com` straight, using the same `SUMMARY_MODEL`. Set
-   secret `ANTHROPIC_API_KEY`.
+- Agent articles use GPT-6 Luna, with Claude Haiku 5.5 on timeout, provider failure, or an exhausted
+  validation retry. The route also handles queue redelivery, resummarization, and regeneration after
+  a failed source check. If only one call is available, use Haiku 5.5 first.
+- Other articles use `SUMMARY_MODEL` (`anthropic/claude-haiku-4.5` by default). `RANK_MODEL`
+  configures ranking separately and inherits `SUMMARY_MODEL` when blank.
+- Gateway requests omit provider credentials and disable payload logging. Request metadata names the
+  ClipFeed role so accountants can match Gateway usage to Worker events.
 
-A mode is only used when its configuration is **complete** — AI Gateway needs `AI_GATEWAY_URL` _and_
-a credential (`CF_AIG_TOKEN` or `ANTHROPIC_API_KEY`); direct Anthropic needs `ANTHROPIC_API_KEY`
-alone. Any partial config (e.g. `AI_GATEWAY_URL` set with no credential, or a stray `CF_AIG_TOKEN`
-with no URL) is treated the same as nothing configured and falls back to Workers AI, rather than
-making a request that's guaranteed to fail. This fallback is silent by design (the article still
-gets summarized) — if summaries look unexpectedly non-Claude-quality, check the `error` field on
-`GET /api/admin/articles/:id` (owner-only — the public `GET /api/articles/:id` only exposes a
-`has_error` boolean, not the raw message) for past failures, and your AI Gateway logs for whether
-requests are actually arriving there. See "Deploy your own (fork)" below for the exact commands.
-
-### Two validation tiers
+### Validation profiles
 
 Every summary is checked against a content-quality bar before it's persisted (title length, tldr
 length, bullet count/length, body paragraph count/length, and a duplicate-content heuristic — see
 `validateSummary` in `packages/api/src/pipeline/summarize.ts`) — an LLM response that fails gets one
 corrective retry naming the specific violations, then the article is marked `'failed'` rather than
-storing a substandard summary. There are two named tiers, not one: **STRICT** (gateway/direct,
-Claude-class models) and **RELAXED** (Workers AI's free-tier Llama default) — Claude-class models
-reliably clear STRICT on the first attempt, but Llama 3.3 70B needs a more forgiving floor to get a
-usable first/second-attempt success rate.
+storing a substandard summary. Production uses **STRICT** for both models and languages. The
+**RELAXED** profile describes the historical Workers AI comparison and its fixtures.
 
 **Neither tier is a fixed table of numbers anymore.** Both are _derived_ from one owner setting —
 `SUMMARY_BODY_TARGET_CHARS` — by `deriveSummarySpec()` in `summarize.ts`, and the exact same derived
@@ -288,10 +269,7 @@ it: **zero of those attempts failed on a paragraph-length violation** — one ar
 first-try with 162–225-char paragraphs that the old formula would have rejected outright; the other
 failed twice, but on unrelated validation rules (a bullet duplicating the tldr, then a paragraph/
 bullet _count_ miss) rather than length, meaning the specific regression this fix targets is
-resolved even though Workers AI's overall first-try pass rate on a harder article isn't 100%. If
-quality matters more than staying on the free tier at all, set up AI Gateway or direct Anthropic
-(above) — gateway/direct summaries always use STRICT regardless of how good a given Llama response
-might have been.
+resolved even though that historical Workers AI run still had other validation errors.
 
 **Why STRICT's ceiling widened again (asymmetrically) after that fix:** at the default target, the
 formula above initially gave STRICT a symmetric `±40%` ceiling of 672 characters — but real Claude
@@ -304,8 +282,8 @@ predate the sizing block being added to the prompt at all, so they aren't eviden
 specific fix; they're a data point that a sizing-block-equipped STRICT still occasionally clears
 768, in which case the next knob to reach for is a smaller `SUMMARY_BODY_TARGET_CHARS` (which
 shrinks every derived bound proportionally) rather than widening the ceiling further and further —
-if you see repeated overshoot failures on gateway/direct summaries after this change, that's the
-signal to check the health-report's failure counts and consider lowering the target instead.
+if you see repeated overshoot failures on Gateway summaries, that's the signal to check the
+health-report's failure counts and consider lowering the target instead.
 
 **Rescuing a backlog after changing this setting:** articles that failed with a
 `'internal:
@@ -380,8 +358,7 @@ summary itself already dropped or paraphrased).
 After a summary validates (see above), a SEPARATE verification pass checks whether it actually
 reflects the source, or invented/contradicted something. The judge is **always Workers AI Llama**
 (`env.AI`, `FAITHFULNESS_JUDGE_MODEL`), regardless of which model wrote the summary — a model can't
-reliably catch its own fabrications, and the free-tier binding is cheap enough to run on every
-article.
+reliably catch its own fabrications, and the separate Workers AI model runs on every article.
 
 **Config (`[vars]` in `wrangler.toml`, or override in `.dev.vars`):**
 
@@ -409,9 +386,8 @@ article.
   recorded as a signal only, same as the fully-off behavior below. Only the literal `"false"`
   reverts to the original signal-only behavior: verdict stored, article proceeds to `'ready'`
   regardless, no remediation ever attempted.
-- `FAITHFULNESS_JUDGE_MODEL` (default `"@cf/meta/llama-3.3-70b-instruct-fp8-fast"`, same default as
-  `WORKERS_AI_MODEL`) — a separate setting so an owner running Claude via gateway/direct for
-  summarization can still pick a specific Llama judge model.
+- `FAITHFULNESS_JUDGE_MODEL` (default `"@cf/meta/llama-3.3-70b-instruct-fp8-fast"`) configures the
+  judge through AI Gateway independently of the model used for summaries.
 
 **How it works:** the judge is given the numbered claims (the tldr + each bullet + each body
 paragraph — RU fields, since Task 35 made summarization Russian-only by default; see "Russian-first
@@ -622,13 +598,12 @@ different failure modes that used to share one clock measured from `added_at`, w
 message stuck behind a queue backlog for wait time it never caused. Two independent env vars, two
 distinct error strings:
 
-- **`PENDING_TIMEOUT_MIN`** (default `8`) — from `processing_started_at`; a pipeline invocation
+- **`PENDING_TIMEOUT_MIN`** (default `12`) — from `processing_started_at`; a pipeline invocation
   that's been running longer than this is presumed hung and marked `'failed'` with
-  `"timeout: processing did not complete"`. 8 minutes leaves real headroom over the pipeline's own
-  worst-case wall time (`SUMMARIZE_CALL_TIMEOUT_MS` x2 + `JUDGE_CALL_TIMEOUT_MS` x2 + fetch/extract/
-  embed/image overhead ≈ 357s/~6 min) — 6 minutes was considered and rejected as too tight (only ~3s
-  of margin).
-- **`QUEUE_WAIT_TIMEOUT_MIN`** (default `60`) — from `added_at`, only for rows where
+  `"timeout: processing did not complete"`. The pre-persist model waits are bounded at roughly ten
+  minutes: two summary generations (up to 120 seconds each, including fallback) and two judge checks
+  (up to 180 seconds each). The remaining time covers fetch, extraction and persistence.
+- **`QUEUE_WAIT_TIMEOUT_MIN`** (default `90`) — from `added_at`, only for rows where
   `processing_started_at` is still `NULL`; a message that's been sitting in the queue this long
   without a consumer ever touching it is marked `'failed'` with `"queue: never picked up"`.
   Classified `transient` by `classifyFailure` (same reasoning as `PENDING_TIMEOUT_MIN`'s sibling
@@ -669,21 +644,8 @@ attempt 2, no message reached the DLQ and no article was left stuck — a messag
 attempts would land in the DLQ and get terminal-failed there anyway, then get picked up by the
 self-healing sweep like any other transient failure.
 
-**Task 65 follow-up — `AGENT_DAILY_PICKS` 10 → 20 outgrew the old `QUEUE_WAIT_TIMEOUT_MIN`:** the
-math above was never checked against burst SIZE, only against per-message duration. Worst-case
-per-message wall time is ~357s (see `PENDING_TIMEOUT_MIN`'s own arithmetic above), and with
-`max_concurrency = 3` a same-day burst drains in `ceil(picks / 3)` sequential rounds — at the old
-`AGENT_DAILY_PICKS` default of 10 that's `ceil(10/3) x 357s ≈ 24 min`, already only ~6 minutes of
-margin under the old 30-minute `QUEUE_WAIT_TIMEOUT_MIN`. Doubling `AGENT_DAILY_PICKS` to 20 pushed
-the same worst case to `ceil(20/3) x 357s ≈ 42 min` — past the old timeout, so a live incident
-showed several real, still-in-flight tail messages from a 20-pick burst getting marked
-`'queue: never picked
-up'` (visible to the owner as failed cards needing a manual Retry) even though
-nothing was actually lost, just still draining through backpressure. `QUEUE_WAIT_TIMEOUT_MIN` is now
-`60` (default), giving comfortable margin (~44%) over the recomputed worst case at the new burst
-size. Also fixed alongside this: `classifyFailure("queue: never picked up")` had never been added to
-the `transient` rule list (unlike its sibling `"timeout: processing did not complete"`), so these
-rows were healing on `unknown`'s lower cap (1 attempt) instead of `transient`'s (2) — see
+For a burst of up to 20 picks with three consumers, the last batch can wait through six earlier
+batches. The default 90-minute wait leaves headroom for those invocations and queue retries. See
 `classify-failure.ts`.
 
 **Forkability / graceful degradation:** if the `JOBS` binding isn't available (the queue hasn't been
@@ -708,28 +670,22 @@ is tied to a specific account, domain, or Access team.
    below), the `clipfeed-embeddings` Vectorize index + its `added_at` metadata index (see "Semantic
    dedup & search" below), and the `clipfeed-images` R2 bucket (see "Article images" below), patches
    `wrangler.toml` with your real D1/KV ids, and applies migrations to the remote database. It never
-   commits that patch for you; review and commit it yourself. It also prints which of the secrets
-   below are already set, without ever reading or printing their values. **Run this before merging a
-   PR that touched `wrangler.toml`'s `[[r2_buckets]]`/`[[vectorize]]` entries** — those bindings
-   fail deploy if the underlying resource doesn't exist yet.
-3. (Optional) Upgrade the LLM mode — ClipFeed already works out of the box on the free Workers AI
-   default (see "LLM modes" above). To use a real Claude model instead, set one of:
-   - **AI Gateway (recommended)** — gives you usage/cost visibility and lets you rotate or swap the
-     provider key without a redeploy. Create a Gateway named `clipfeed` in the Cloudflare dashboard
-     (AI > AI Gateway), then either store a provider (BYOK) key on it or load Unified Billing
-     credits. Then:
-     ```
-     deno run -A npm:wrangler secret put AI_GATEWAY_URL
-     deno run -A npm:wrangler secret put CF_AIG_TOKEN   # only if the gateway requires auth
-     ```
-   - **Direct Anthropic** — simplest, calls `api.anthropic.com` straight:
-     ```
-     deno run -A npm:wrangler secret put ANTHROPIC_API_KEY
-     ```
+   commits that patch for you; review and commit it yourself. **Run this before merging a PR that
+   touched `wrangler.toml`'s `[[r2_buckets]]`/`[[vectorize]]` entries** — those bindings fail deploy
+   if the underlying resource doesn't exist yet.
+3. In Cloudflare AI Gateway, create or select an authenticated Gateway, load
+   [Unified Billing credits](https://developers.cloudflare.com/ai-gateway/features/unified-billing/),
+   and set **Workers AI Billing → Unified billing**. Leave **Require provider credentials** off and
+   the stored provider-key list empty. Set `CF_AI_GATEWAY_ID` in `[vars]` in `wrangler.toml`
+   (defaults to the safe name `default` in your own account). The Worker authenticates via its AI
+   binding; standalone evaluations use a Cloudflare API token with AI Gateway read and inference
+   access. There is no provider credential to configure. For existing deployments, verify the new
+   Worker before deleting an old provider key or BYOK configuration. Keep Cloudflare tokens.
 
-   To configure article ranking separately, set `RANK_MODEL` for AI Gateway and direct Anthropic, or
-   `RANK_WORKERS_AI_MODEL` for native Workers AI, in `[vars]` in `wrangler.toml`. An omitted or
-   blank ranking setting inherits `SUMMARY_MODEL` or `WORKERS_AI_MODEL` for that route.
+   Set `SUMMARY_MODEL` for non-agent summaries, and `RANK_MODEL` for ranking (blank inherits
+   `SUMMARY_MODEL`). Use model IDs from the Cloudflare catalog, such as
+   `anthropic/claude-haiku-4.5`. `PENDING_TIMEOUT_MIN` and `QUEUE_WAIT_TIMEOUT_MIN` bound in-flight
+   and queued articles.
 4. `deno task deploy`.
 5. **`workers_dev = false`** in `wrangler.toml` means your Worker does **not** get a `*.workers.dev`
    URL by default after this deploy — attach a custom domain first (Workers & Pages → your Worker →
@@ -1577,58 +1533,15 @@ repaired **independently** — their counts may legitimately differ afterward (n
 indexes one language's bullets against the other's; `renderSummaryMarkdown` and the SPA's
 `summaryFields.ts` are both already scoped to a single language at a time).
 
-**`DAILY_SUMMARY_LIMIT`** ([vars] in `wrangler.toml`, default `80`) caps how many pipeline runs
-consume a summarization slot per UTC day (see `cost-guard.ts`) — a best-effort KV counter, not a
-hard guarantee under heavy concurrent load, but adequate for a personal, low-concurrency app. Note
-what actually counts against it: **one slot per pipeline run** (a fresh article, a `retry`, or a
-`resummarize`), not per raw LLM API call — `summarizeArticle`/`summarizeArticleWithWorkersAi` may
-make up to 2 real provider calls internally (the corrective-retry-on-validation-failure path) inside
-that single slot. The ranking call the agent makes once per run is separate again and never touches
-this budget at all (see "Daily scraping agent" below). A live incident during development showed
-exactly how confusing hitting this looks without instrumentation: three consecutive retries of one
-article each completed in ~1 second with pipeline stages `fetch` → `extract` → done, no `summarize`
-stage at all — a silent daily-limit rejection is indistinguishable from a hung or broken pipeline
-unless you already suspect the budget. Two things now make this visible: the budget stage logs a
-`pipeline_stage {stage: "budget", outcome: "exhausted", used, limit}` line the moment the guard
-trips (instead of nothing), and `GET /api/admin/health-report`'s `llm_calls: {used, limit}` field
-shows today's running total on demand. A `daily-limit` failed card gets dedicated copy in the SPA
-("daily summary limit reached — this will process automatically tomorrow") with **no Retry button**
-— retrying today can't succeed, and healing already re-tries it automatically once the UTC-midnight
-reset frees up budget. If heavy manual testing (adding many articles back-to-back) keeps exhausting
-the default 80/day, raise `DAILY_SUMMARY_LIMIT` in `wrangler.toml` — there's no other consequence to
-a higher number besides LLM provider cost.
+**`DAILY_SUMMARY_LIMIT`** (default `80`) caps individual summary-model requests per UTC day. Initial
+summaries, retries, fallback, faithfulness regeneration and on-demand English generation all count.
+Ranking, judging and embeddings have separate usage. D1 reserves the initial Luna and Haiku fallback
+slots together; a successful Luna response releases the unused fallback slot. A timed-out request
+still counts because the provider may have processed it.
 
-**Why 80, not the old 50 (broader sources + `AGENT_DAILY_PICKS` doubled the agent's own share):**
-raising `AGENT_DAILY_PICKS` 5 → 10 doubles the agent's daily consumption from 5 slots to 10. Left at
-the old 50/day limit, that alone would shrink the headroom available for everything else (owner
-retries/resummarizes, healing catch-up) from `50 - 5 = 45` slots down to `50 - 10 = 40` — and a
-heavy manual-testing day (the exact scenario that originally exhausted the old 50/day default)
-routinely needs more than that on its own. Raising the limit to 80 keeps that headroom generous
-instead — `80 - 10 = 70` slots/day for everything else, more than the old 45, not less. Healing's
-own contribution is self-limiting regardless of the default (see above: capped at 2/1 attempts per
-article and 5 retries per 30-minute tick, so it only spends slots proportional to an actual failure
-backlog, not a fixed daily tax).
-
-**Follow-up: `AGENT_DAILY_PICKS` raised again, 10 → 20** — `DAILY_SUMMARY_LIMIT` did not need to
-move this time: `80 - 20 = 60` slots/day headroom for everything else is still more generous than
-the pre-80 baseline of 45, so 80 stays the default.
-
-**Follow-up: agent split into two runs a day, `AGENT_DAILY_PICKS` 20/run → 15/run × 2 runs
-(`AGENT_HOUR_UTC_2`)** — the agent's own daily consumption actually rose, from `20` to `15 × 2 = 30`
-slots on a day both hours fire. `DAILY_SUMMARY_LIMIT` still didn't need to move: `80 - 30 = 50`
-slots/day headroom for everything else remains above the pre-80 baseline of 45.
-
-**Cost at 80/day:** in gateway/direct mode (a real Claude model, e.g. the default
-`claude-haiku-4-5-20251001`), even the theoretical worst case — every one of the 80 slots needing
-both the first attempt and a corrective retry, 160 raw API calls total — is well under a dollar a
-day at Haiku's per-token pricing, since each call's input is one article's extracted text
-(thousands, not millions, of tokens); realistically most calls pass validation first-try, so actual
-daily cost is usually a small fraction of that ceiling. In Workers AI mode (the free-tier default,
-no cost), the relevant ceiling instead is the platform's neuron allowance (10k neurons/day free
-tier, mentioned above) — 80 slots/day at up to 2 Llama calls each is a meaningfully larger neuron
-draw than the old 5-pick default, so if you're running purely on the free tier at high daily volume,
-check Cloudflare's AI dashboard for neuron usage and consider AI Gateway/direct Claude (both cheap
-at this volume, per above) if you're consistently near the cap.
+`GET /api/admin/health-report` exposes calls and in-flight reservations in `llm_calls`. Budget
+exhaustion logs `pipeline_stage {stage: "budget", outcome: "exhausted"}`. Article rows rejected with
+`daily-limit` remain eligible for the existing next-day healing path.
 
 `GET /api/admin/health-report` (owner-only) returns a JSON snapshot of all this — failure counts by
 class, total heal attempts by class, the current learned thin-host list, today's `llm_calls`

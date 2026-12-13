@@ -7,9 +7,35 @@ import {
 } from "@std/assert";
 import { FEW_SHOT_EXAMPLE_SUMMARY } from "../../packages/api/src/pipeline/summarize.ts";
 import { type EvalDataset, sha256 } from "./dataset.ts";
-import { models, requestModel } from "./providers.ts";
+import { models, requestModel, requireUnifiedGateway } from "./providers.ts";
 import { combineReportRuns, readReviews, renderReport } from "./report.ts";
 import { runEval, summaryReplayModelIds, summaryReplayRequestTimeoutMs } from "./run.ts";
+
+Deno.test("evaluator rejects BYOK and postpaid Gateways before inference", async () => {
+  const access = { account: "account", token: "fixture", gateway: "clean" };
+  const gateway = { authentication: true, byok_only: false, workers_ai_billing_mode: "unified" };
+  const respond = (settings: unknown, keys: unknown): typeof fetch => (url, init) => {
+    assertEquals(new Headers(init?.headers).get("authorization"), "Bearer fixture");
+    assert(new URL(String(url)).pathname.startsWith("/client/v4/accounts/account/ai-gateway/"));
+    return Promise.resolve(
+      Response.json({ result: String(url).includes("provider_configs") ? keys : settings }),
+    );
+  };
+  assertEquals(await requireUnifiedGateway(access, respond(gateway, [])), access);
+  for (
+    const [settings, keys] of [
+      [gateway, [{ provider_slug: "anthropic" }]],
+      [{ ...gateway, byok_only: true }, []],
+      [{ ...gateway, workers_ai_billing_mode: "postpaid" }, []],
+    ]
+  ) {
+    await assertRejects(
+      () => requireUnifiedGateway(access, respond(settings, keys)),
+      Error,
+      "without BYOK",
+    );
+  }
+});
 
 Deno.test("summary eval uses the ClipFeed correction prompt and builds a safe HTML report", async () => {
   const source = "<script>alert('untrusted source')</script>";

@@ -1,13 +1,9 @@
 import "../env.d.ts";
+import { fakeGatewayAi, fakeGatewayWithJudge, fakeSummaryReply } from "../testing/fake_gateway.ts";
 import { assert, assertEquals } from "@std/assert";
-import {
-  resolvePriorViolations,
-  runArticlePipeline,
-  runResummarization,
-  runSummarization,
-  selectProviderMode,
-} from "./pipeline.ts";
+import { resolvePriorViolations, runArticlePipeline, runResummarization } from "./pipeline.ts";
 import { FakeD1 } from "../testing/fake_d1.ts";
+import { readSummaryBudgetUsage } from "./cost-guard.ts";
 import { insertPendingArticle } from "../articles/db.ts";
 import type { AddedVia } from "@clipfeed/shared/types";
 
@@ -39,242 +35,6 @@ function anthropicSuccessResponse(): Response {
   );
 }
 
-function makeEnv(overrides: Partial<Env>): Env {
-  return {
-    DB: {} as D1Database,
-    CACHE: {} as KVNamespace,
-    ASSETS: {} as Fetcher,
-    AI: {
-      run(): Promise<unknown> {
-        throw new Error("AI.run should not be called for this branch");
-      },
-    },
-    SUMMARY_MODEL: "test-anthropic-model",
-    WORKERS_AI_MODEL: "test-workers-ai-model",
-    DAILY_SUMMARY_LIMIT: 50,
-    PENDING_TIMEOUT_MIN: 10,
-    QUEUE_WAIT_TIMEOUT_MIN: 30,
-    INTEREST_TOPICS: "testing",
-    AGENT_HOUR_UTC: "5",
-    AGENT_DAILY_PICKS: "10",
-    SUMMARY_BODY_TARGET_CHARS: "1200",
-    DIGEST_HOUR_UTC: "6",
-    PUBLIC_BASE_URL: "",
-    ...overrides,
-  };
-}
-
-Deno.test("runSummarization: AI_GATEWAY_URL set -> gateway mode (even if ANTHROPIC_API_KEY is also set)", async () => {
-  const originalFetch = globalThis.fetch;
-  let calledUrl: string | undefined;
-  globalThis.fetch = ((input: string | URL | Request) => {
-    calledUrl = input.toString();
-    return Promise.resolve(anthropicSuccessResponse());
-  }) as typeof fetch;
-
-  try {
-    const env = makeEnv({
-      AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acct123/clipfeed/anthropic",
-      CF_AIG_TOKEN: "gw-token",
-      ANTHROPIC_API_KEY: "sk-direct-should-not-matter",
-    });
-    const result = await runSummarization(env, "Title", "Body text");
-    assertEquals(result, VALID_SUMMARY);
-    assertEquals(
-      calledUrl,
-      "https://gateway.ai.cloudflare.com/v1/acct123/clipfeed/anthropic/v1/messages",
-    );
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-Deno.test("runSummarization: no AI_GATEWAY_URL, ANTHROPIC_API_KEY set -> direct mode", async () => {
-  const originalFetch = globalThis.fetch;
-  let calledUrl: string | undefined;
-  globalThis.fetch = ((input: string | URL | Request) => {
-    calledUrl = input.toString();
-    return Promise.resolve(anthropicSuccessResponse());
-  }) as typeof fetch;
-
-  try {
-    const env = makeEnv({ ANTHROPIC_API_KEY: "sk-direct" });
-    const result = await runSummarization(env, "Title", "Body text");
-    assertEquals(result, VALID_SUMMARY);
-    assertEquals(calledUrl, "https://api.anthropic.com/v1/messages");
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-Deno.test("runSummarization: neither secret set -> Workers AI mode (zero-config default)", async () => {
-  const originalFetch = globalThis.fetch;
-  let fetchCalled = false;
-  globalThis.fetch = (() => {
-    fetchCalled = true;
-    return Promise.resolve(anthropicSuccessResponse());
-  }) as typeof fetch;
-
-  let aiCalledWithModel: string | undefined;
-  try {
-    const env = makeEnv({
-      AI: {
-        run(model: string): Promise<unknown> {
-          aiCalledWithModel = model;
-          return Promise.resolve({ response: VALID_SUMMARY });
-        },
-      },
-    });
-    const result = await runSummarization(env, "Title", "Body text");
-    assertEquals(result, VALID_SUMMARY);
-    assertEquals(aiCalledWithModel, "test-workers-ai-model");
-    assertEquals(fetchCalled, false);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-// --- selectProviderMode: full truth table (3 vars, 8 combinations) ---
-// A mode is only eligible when its config is COMPLETE — partial configs
-// (URL without any credential, token without URL) must fall back to
-// Workers AI rather than attempting a call that's guaranteed to 401.
-
-const TRUTH_TABLE: Array<{
-  label: string;
-  aiGatewayUrl?: string;
-  cfAigToken?: string;
-  anthropicApiKey?: string;
-  expected: "gateway" | "direct" | "workers-ai";
-}> = [
-  { label: "nothing set", expected: "workers-ai" },
-  { label: "only ANTHROPIC_API_KEY", anthropicApiKey: "sk", expected: "direct" },
-  {
-    label: "only CF_AIG_TOKEN (no URL) — partial, falls back",
-    cfAigToken: "tok",
-    expected: "workers-ai",
-  },
-  {
-    label:
-      "CF_AIG_TOKEN + ANTHROPIC_API_KEY, no URL — gateway not eligible, key still usable direct",
-    cfAigToken: "tok",
-    anthropicApiKey: "sk",
-    expected: "direct",
-  },
-  {
-    label: "only AI_GATEWAY_URL (no credential) — partial, falls back",
-    aiGatewayUrl: "https://gw.example/anthropic",
-    expected: "workers-ai",
-  },
-  {
-    label: "AI_GATEWAY_URL + ANTHROPIC_API_KEY (BYOK passthrough, no token) — complete",
-    aiGatewayUrl: "https://gw.example/anthropic",
-    anthropicApiKey: "sk",
-    expected: "gateway",
-  },
-  {
-    label: "AI_GATEWAY_URL + CF_AIG_TOKEN, no key — complete",
-    aiGatewayUrl: "https://gw.example/anthropic",
-    cfAigToken: "tok",
-    expected: "gateway",
-  },
-  {
-    label: "all three set — gateway takes priority",
-    aiGatewayUrl: "https://gw.example/anthropic",
-    cfAigToken: "tok",
-    anthropicApiKey: "sk",
-    expected: "gateway",
-  },
-];
-
-for (const { label, expected, ...config } of TRUTH_TABLE) {
-  Deno.test(`selectProviderMode: ${label}`, () => {
-    assertEquals(selectProviderMode(config), expected);
-  });
-}
-
-Deno.test("selectProviderMode: empty-string values are treated as unset", () => {
-  assertEquals(
-    selectProviderMode({ aiGatewayUrl: "", cfAigToken: "", anthropicApiKey: "" }),
-    "workers-ai",
-  );
-  assertEquals(
-    selectProviderMode({ aiGatewayUrl: "https://gw.example", cfAigToken: "", anthropicApiKey: "" }),
-    "workers-ai",
-  );
-});
-
-Deno.test("selectProviderMode: whitespace-only values are treated as unset", () => {
-  assertEquals(
-    selectProviderMode({ aiGatewayUrl: "   ", cfAigToken: "\t", anthropicApiKey: "\n " }),
-    "workers-ai",
-  );
-});
-
-Deno.test("selectProviderMode: whitespace-padded real values still count as set", () => {
-  assertEquals(
-    selectProviderMode({ aiGatewayUrl: "  https://gw.example  ", anthropicApiKey: " sk " }),
-    "gateway",
-  );
-});
-
-// --- End-to-end regressions for the bug this task fixes ---
-
-Deno.test("runSummarization: AI_GATEWAY_URL set alone (no credential) falls back to Workers AI, never calls fetch", async () => {
-  const originalFetch = globalThis.fetch;
-  let fetchCalled = false;
-  globalThis.fetch = (() => {
-    fetchCalled = true;
-    return Promise.resolve(anthropicSuccessResponse());
-  }) as typeof fetch;
-
-  let aiCalled = false;
-  try {
-    const env = makeEnv({
-      AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acct123/clipfeed/anthropic",
-      AI: {
-        run(): Promise<unknown> {
-          aiCalled = true;
-          return Promise.resolve({ response: VALID_SUMMARY });
-        },
-      },
-    });
-    const result = await runSummarization(env, "Title", "Body text");
-    assertEquals(result, VALID_SUMMARY);
-    assertEquals(aiCalled, true);
-    assertEquals(fetchCalled, false);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-Deno.test("runSummarization: CF_AIG_TOKEN set alone (no URL) falls back to Workers AI, never calls fetch", async () => {
-  const originalFetch = globalThis.fetch;
-  let fetchCalled = false;
-  globalThis.fetch = (() => {
-    fetchCalled = true;
-    return Promise.resolve(anthropicSuccessResponse());
-  }) as typeof fetch;
-
-  let aiCalled = false;
-  try {
-    const env = makeEnv({
-      CF_AIG_TOKEN: "gw-token",
-      AI: {
-        run(): Promise<unknown> {
-          aiCalled = true;
-          return Promise.resolve({ response: VALID_SUMMARY });
-        },
-      },
-    });
-    const result = await runSummarization(env, "Title", "Body text");
-    assertEquals(result, VALID_SUMMARY);
-    assertEquals(aiCalled, true);
-    assertEquals(fetchCalled, false);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
 // --- runArticlePipeline: terminal-state guarantee + input capping ---
 
 // Long enough that extraction clears the pipeline's default MIN_EXTRACTED_CHARS
@@ -304,6 +64,7 @@ class FakeKV {
 // catch block's own markArticleFailed() call — working normally.
 class ControllableD1 {
   rows = new Map<string, Record<string, unknown>>();
+  private budgetDb = new FakeD1();
   // Last SQL text seen for the markArticleReady write — lets a test assert
   // whether the faithfulness_* columns were included at all (see
   // markArticleReady's PipelineSuccessUpdate.faithfulness being omitted
@@ -313,6 +74,7 @@ class ControllableD1 {
 
   prepare(sql: string): D1PreparedStatement {
     const normalized = sql.replace(/\s+/g, " ").trim();
+    if (normalized.includes("daily_summary_budget")) return this.budgetDb.prepare(sql);
     const makeStatement = (values: unknown[]): D1PreparedStatement => ({
       bind: (...newValues: unknown[]) => makeStatement(newValues),
       run: <T = unknown>() => {
@@ -356,13 +118,9 @@ function makePipelineEnv(overrides: Partial<Env> & { DB: D1Database }): Env {
   return {
     CACHE: new FakeKV() as unknown as KVNamespace,
     ASSETS: {} as Fetcher,
-    AI: {
-      run(): Promise<unknown> {
-        throw new Error("AI.run should not be called for this branch");
-      },
-    },
-    SUMMARY_MODEL: "test-anthropic-model",
-    WORKERS_AI_MODEL: "test-workers-ai-model",
+    AI: fakeGatewayAi,
+    SUMMARY_MODEL: "anthropic/test-anthropic-model",
+
     DAILY_SUMMARY_LIMIT: 50,
     PENDING_TIMEOUT_MIN: 10,
     QUEUE_WAIT_TIMEOUT_MIN: 30,
@@ -372,7 +130,7 @@ function makePipelineEnv(overrides: Partial<Env> & { DB: D1Database }): Env {
     SUMMARY_BODY_TARGET_CHARS: "1200",
     DIGEST_HOUR_UTC: "6",
     PUBLIC_BASE_URL: "",
-    ANTHROPIC_API_KEY: "sk-direct",
+
     ...overrides,
   };
 }
@@ -401,7 +159,7 @@ Deno.test("runArticlePipeline: fetch stage throws -> row ends 'failed' with 'int
   }
 });
 
-Deno.test("runArticlePipeline: budget stage throws -> row ends 'failed' with 'internal: budget: ...'", async () => {
+Deno.test("runArticlePipeline: budget storage failure leaves a terminal summarize error", async () => {
   const db = new ControllableD1();
   const env = makePipelineEnv({ DB: db as unknown as D1Database });
   env.CACHE = {
@@ -426,7 +184,7 @@ Deno.test("runArticlePipeline: budget stage throws -> row ends 'failed' with 'in
 
   const row = db.rows.get("p-budget");
   assertEquals(row?.status, "failed");
-  assert((row?.error as string).startsWith("internal: budget: "));
+  assert((row?.error as string).startsWith("internal: summarize: "));
   assert((row?.error as string).includes("kv unavailable"));
 });
 
@@ -522,9 +280,7 @@ Deno.test("runArticlePipeline: daily-limit early return is NOT wrapped with 'int
 // A live incident: three consecutive retries of one article each completed
 // in ~1.0-1.3s with stages fetch->extract->done and NO summarize stage at
 // all — the daily-limit early return, indistinguishable from any other
-// fast-failing run without this log line. Same regression check for
-// runResummarization, whose first stage IS "budget" (no fetch/extract
-// before it).
+// fast-failing run without this log line.
 Deno.test("runArticlePipeline: an exhausted daily budget logs a pipeline_stage line naming the exact used/limit numbers", async () => {
   const db = new ControllableD1();
   const env = makePipelineEnv({ DB: db as unknown as D1Database, DAILY_SUMMARY_LIMIT: 3 });
@@ -824,10 +580,10 @@ Deno.test("runArticlePipeline: MIN_EXTRACTED_CHARS unset -> default 300 floor ->
   const db = new ControllableD1();
   const env = makePipelineEnv({
     DB: db as unknown as D1Database,
-    ANTHROPIC_API_KEY: undefined,
+
     AI: {
-      run(): Promise<unknown> {
-        return Promise.resolve({ response: VALID_SUMMARY });
+      run(model): Promise<unknown> {
+        return Promise.resolve(fakeSummaryReply(model, JSON.stringify(VALID_SUMMARY)));
       },
     },
   });
@@ -889,10 +645,10 @@ Deno.test("runArticlePipeline: extracted published date is persisted to the row"
   const db = new ControllableD1();
   const env = makePipelineEnv({
     DB: db as unknown as D1Database,
-    ANTHROPIC_API_KEY: undefined,
+
     AI: {
-      run(): Promise<unknown> {
-        return Promise.resolve({ response: VALID_SUMMARY });
+      run(model): Promise<unknown> {
+        return Promise.resolve(fakeSummaryReply(model, JSON.stringify(VALID_SUMMARY)));
       },
     },
   });
@@ -925,10 +681,10 @@ Deno.test("runArticlePipeline: no published date found -> the column is left unt
   });
   const env = makePipelineEnv({
     DB: db as unknown as D1Database,
-    ANTHROPIC_API_KEY: undefined,
+
     AI: {
-      run(): Promise<unknown> {
-        return Promise.resolve({ response: VALID_SUMMARY });
+      run(model): Promise<unknown> {
+        return Promise.resolve(fakeSummaryReply(model, JSON.stringify(VALID_SUMMARY)));
       },
     },
   });
@@ -947,49 +703,6 @@ Deno.test("runArticlePipeline: no published date found -> the column is left unt
   const row = db.rows.get("p-no-published-at");
   assertEquals(row?.status, "ready");
   assertEquals(row?.published_at, "2026-01-01T00:00:00.000Z");
-});
-
-// Task 58 Part A's investigation traced every summarization call site
-// (runSummarizationForMode, summarize.ts's deriveSummarySpec/buildSystemPrompt)
-// and found none take addedVia as an argument — only `mode` (provider
-// config) selects the validation profile and prompt. This test proves it
-// end-to-end: the exact same article, run through the exact same pipeline
-// twice with only addedVia flipped between "manual" and "agent", must
-// produce a byte-identical outgoing LLM request body (system prompt + user
-// message + model + max_tokens) both times.
-Deno.test("runArticlePipeline: manual and agent addedVia produce byte-identical LLM request bodies for the same text", async () => {
-  const html = ARTICLE_HTML;
-  const capturedBodies: string[] = [];
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = ((_input: string | URL | Request, init?: RequestInit) => {
-    capturedBodies.push(String(init?.body ?? ""));
-    return Promise.resolve(anthropicSuccessResponse());
-  }) as typeof fetch;
-
-  try {
-    for (const addedVia of ["manual", "agent"] as const) {
-      const db = new ControllableD1();
-      const env = makePipelineEnv({
-        DB: db as unknown as D1Database,
-        ANTHROPIC_API_KEY: "sk-direct",
-      });
-      await runArticlePipeline(env, {
-        id: `p-path-${addedVia}`,
-        url: "https://example.com/x",
-        html,
-        requestTags: [],
-        addedVia,
-        alreadyEnforced: false,
-        source: null,
-        addedAt: "2026-01-01T00:00:00.000Z",
-      });
-    }
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-
-  assertEquals(capturedBodies.length, 2);
-  assertEquals(capturedBodies[0], capturedBodies[1]);
 });
 
 // Task 33 §7.1: a 403/402 (paywall) fetch failure is the OTHER signal
@@ -1061,10 +774,10 @@ Deno.test("runArticlePipeline: extraction exactly at 300 chars passes the guard 
   const db = new ControllableD1();
   const env = makePipelineEnv({
     DB: db as unknown as D1Database,
-    ANTHROPIC_API_KEY: undefined,
+
     AI: {
-      run(): Promise<unknown> {
-        return Promise.resolve({ response: VALID_SUMMARY });
+      run(model): Promise<unknown> {
+        return Promise.resolve(fakeSummaryReply(model, JSON.stringify(VALID_SUMMARY)));
       },
     },
   });
@@ -1082,42 +795,7 @@ Deno.test("runArticlePipeline: extraction exactly at 300 chars passes the guard 
   assertEquals(db.rows.get("p-300")?.status, "ready");
 });
 
-Deno.test("runArticlePipeline: workers-ai mode caps summarization input at 24k chars", async () => {
-  const longText = "A".repeat(30_000);
-  const html =
-    `<html><head><title>Long</title></head><body><article><p>${longText}</p></article></body></html>`;
-
-  let capturedContent = "";
-  const db = new ControllableD1();
-  const env = makePipelineEnv({
-    DB: db as unknown as D1Database,
-    ANTHROPIC_API_KEY: undefined,
-    AI: {
-      run(_model: string, input: unknown): Promise<unknown> {
-        const messages = (input as { messages: { role: string; content: string }[] }).messages;
-        capturedContent = messages[1].content;
-        return Promise.resolve({ response: VALID_SUMMARY });
-      },
-    },
-  });
-
-  await runArticlePipeline(env, {
-    id: "p-wai-cap",
-    url: "https://example.com/x",
-    html,
-    requestTags: [],
-    addedVia: "manual",
-    alreadyEnforced: false,
-    source: null,
-    addedAt: "2026-01-01T00:00:00.000Z",
-  });
-
-  assert(capturedContent.includes("A".repeat(24_000)));
-  assert(!capturedContent.includes("A".repeat(24_001)));
-  assertEquals(db.rows.get("p-wai-cap")?.status, "ready");
-});
-
-Deno.test("runArticlePipeline: gateway/direct mode does NOT apply the 24k workers-ai cap (keeps up to extract.ts's 30k)", async () => {
+Deno.test("runArticlePipeline: Gateway retains the extract.ts 30k input cap", async () => {
   const longText = "B".repeat(20_000);
   const html =
     `<html><head><title>Long</title></head><body><article><p>${longText}</p></article></body></html>`;
@@ -1133,7 +811,6 @@ Deno.test("runArticlePipeline: gateway/direct mode does NOT apply the 24k worker
     const db = new ControllableD1();
     const env = makePipelineEnv({
       DB: db as unknown as D1Database,
-      ANTHROPIC_API_KEY: "sk-direct",
     });
     await runArticlePipeline(env, {
       id: "p-direct-nocap",
@@ -1168,12 +845,10 @@ Deno.test("runArticlePipeline: FAITHFULNESS_CHECK=false -> no judge call, no fai
     const env = makePipelineEnv({
       DB: db as unknown as D1Database,
       FAITHFULNESS_CHECK: "false",
-      AI: {
-        run(): Promise<unknown> {
-          aiCalled = true;
-          return Promise.reject(new Error("should not be called"));
-        },
-      },
+      AI: fakeGatewayWithJudge(() => {
+        aiCalled = true;
+        return Promise.reject(new Error("should not be called"));
+      }),
     });
     await runArticlePipeline(env, {
       id: "p-faith-off",
@@ -1200,7 +875,7 @@ Deno.test("runArticlePipeline: FAITHFULNESS_CHECK enabled (default), judge says 
     const db = new ControllableD1();
     const env = makePipelineEnv({
       DB: db as unknown as D1Database,
-      AI: { run: () => Promise.resolve(judgeResponse("supported")) },
+      AI: fakeGatewayWithJudge(() => Promise.resolve(judgeResponse("supported"))),
     });
     await runArticlePipeline(env, {
       id: "p-faith-pass",
@@ -1228,7 +903,7 @@ Deno.test("runArticlePipeline: judge says 'fail', FAITHFULNESS_ENFORCE=false (de
     const db = new ControllableD1();
     const env = makePipelineEnv({
       DB: db as unknown as D1Database,
-      AI: { run: () => Promise.resolve(judgeResponse("contradicted")) },
+      AI: fakeGatewayWithJudge(() => Promise.resolve(judgeResponse("contradicted"))),
     });
     await runArticlePipeline(env, {
       id: "p-faith-fail-soft",
@@ -1261,12 +936,10 @@ Deno.test("runArticlePipeline: FAITHFULNESS_ENFORCE=true, first judge fails, ret
     const env = makePipelineEnv({
       DB: db as unknown as D1Database,
       FAITHFULNESS_ENFORCE: "true",
-      AI: {
-        run: () => {
-          aiCalls += 1;
-          return Promise.resolve(judgeResponse(aiCalls === 1 ? "contradicted" : "supported"));
-        },
-      },
+      AI: fakeGatewayWithJudge(() => {
+        aiCalls += 1;
+        return Promise.resolve(judgeResponse(aiCalls === 1 ? "contradicted" : "supported"));
+      }),
     });
     await runArticlePipeline(env, {
       id: "p-faith-enforce-pass",
@@ -1296,7 +969,7 @@ Deno.test("runArticlePipeline: FAITHFULNESS_ENFORCE=true, retry still fails, own
     const env = makePipelineEnv({
       DB: db as unknown as D1Database,
       FAITHFULNESS_ENFORCE: "true",
-      AI: { run: () => Promise.resolve(judgeResponse("contradicted")) },
+      AI: fakeGatewayWithJudge(() => Promise.resolve(judgeResponse("contradicted"))),
     });
     await runArticlePipeline(env, {
       id: "p-faith-enforce-owner-visible",
@@ -1322,10 +995,18 @@ Deno.test("runArticlePipeline: FAITHFULNESS_ENFORCE=true, retry still fails, age
   globalThis.fetch = (() => Promise.resolve(anthropicSuccessResponse())) as typeof fetch;
   try {
     const db = new ControllableD1();
+    const summaryCalls: unknown[] = [];
+    const gateway = fakeGatewayWithJudge(() => Promise.resolve(judgeResponse("contradicted")));
     const env = makePipelineEnv({
       DB: db as unknown as D1Database,
       FAITHFULNESS_ENFORCE: "true",
-      AI: { run: () => Promise.resolve(judgeResponse("contradicted")) },
+      AI: {
+        run(model, input, options) {
+          const route = options?.gateway.metadata?.route;
+          if (route !== "faithfulness") summaryCalls.push([model, route]);
+          return gateway.run(model, input, options);
+        },
+      },
     });
     await runArticlePipeline(env, {
       id: "p-faith-enforce-agent-archive",
@@ -1341,6 +1022,10 @@ Deno.test("runArticlePipeline: FAITHFULNESS_ENFORCE=true, retry still fails, age
     assertEquals(row.status, "failed");
     assertEquals(row.error, "faithfulness: summary not supported by source");
     assert(typeof row.faithfulness_enforced_at === "string");
+    assertEquals(summaryCalls, [
+      ["openai/gpt-6-luna", "summary"],
+      ["openai/gpt-6-luna", "summary-remediation"],
+    ]);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -1359,12 +1044,10 @@ Deno.test("runArticlePipeline: alreadyEnforced=true -> a fresh 'fail' verdict is
     const env = makePipelineEnv({
       DB: db as unknown as D1Database,
       FAITHFULNESS_ENFORCE: "true",
-      AI: {
-        run: () => {
-          aiCalls += 1;
-          return Promise.resolve(judgeResponse("contradicted"));
-        },
-      },
+      AI: fakeGatewayWithJudge(() => {
+        aiCalls += 1;
+        return Promise.resolve(judgeResponse("contradicted"));
+      }),
     });
     await runArticlePipeline(env, {
       id: "p-faith-already-enforced",
@@ -1401,7 +1084,7 @@ Deno.test("runArticlePipeline: FAITHFULNESS_ENFORCE=false (explicit) -> old sign
     const env = makePipelineEnv({
       DB: db as unknown as D1Database,
       FAITHFULNESS_ENFORCE: "false",
-      AI: { run: () => Promise.resolve(judgeResponse("contradicted")) },
+      AI: fakeGatewayWithJudge(() => Promise.resolve(judgeResponse("contradicted"))),
     });
     await runArticlePipeline(env, {
       id: "p-faith-enforce-off",
@@ -1430,7 +1113,7 @@ Deno.test("runArticlePipeline: the judge call does NOT increment the summary cos
     const db = new ControllableD1();
     const env = makePipelineEnv({
       DB: db as unknown as D1Database,
-      AI: { run: () => Promise.resolve(judgeResponse("supported")) },
+      AI: fakeGatewayWithJudge(() => Promise.resolve(judgeResponse("supported"))),
     });
     await runArticlePipeline(env, {
       id: "p-faith-counters",
@@ -1443,7 +1126,7 @@ Deno.test("runArticlePipeline: the judge call does NOT increment the summary cos
       addedAt: "2026-01-01T00:00:00.000Z",
     });
     const today = new Date().toISOString().slice(0, 10);
-    assertEquals(await env.CACHE.get(`llm_calls:${today}`), "1"); // only the summarize call
+    assertEquals((await readSummaryBudgetUsage(env)).used, 1); // only the summarize call
     assertEquals(await env.CACHE.get(`faithfulness_calls:${today}`), "1");
   } finally {
     globalThis.fetch = originalFetch;
@@ -1530,9 +1213,9 @@ Deno.test("runArticlePipeline: no priorViolations on the input -> no corrective 
   }
 });
 
-Deno.test("runResummarization: input.priorViolations reaches the summarize call's first attempt", async () => {
+Deno.test("runResummarization: an agent article sends prior violations to Luna on the first attempt", async () => {
   const originalFetch = globalThis.fetch;
-  let capturedFirstBody: { messages: { content: string }[] } | undefined;
+  let capturedFirstBody: { model: string; messages: { content: string }[] } | undefined;
   globalThis.fetch = ((_input: string | URL | Request, init?: RequestInit) => {
     capturedFirstBody ??= JSON.parse(String(init?.body));
     return Promise.resolve(anthropicSuccessResponse());
@@ -1547,13 +1230,14 @@ Deno.test("runResummarization: input.priorViolations reaches the summarize call'
       fullText:
         "Hello world, this is enough article text to clear the minimum length guard used elsewhere in these tests.",
       requestTags: [],
-      addedVia: "manual",
+      addedVia: "agent",
       alreadyEnforced: false,
       source: null,
       addedAt: "2026-01-01T00:00:00.000Z",
       priorViolations: "tldr_ru must be at least 150 characters (got 40)",
     });
     assertEquals(db.rows.get("p-resummarize-informed")?.status, "ready");
+    assertEquals(capturedFirstBody?.model, "openai/gpt-6-luna");
     const firstMessage = capturedFirstBody?.messages[0]?.content ?? "";
     assertEquals(firstMessage.includes("A previous attempt failed validation with:"), true);
     assertEquals(

@@ -14,17 +14,13 @@ workers_dev = false
 preview_urls = true
 
 [vars]
-SUMMARY_MODEL = "claude-haiku-4-5-20251001"
-# Opt-in Luna trial for new agent articles. The upstream deploy workflow sets the trial values.
-# Choose 0–10 percent and set a UTC cutoff. Zero or an expired cutoff disables enrollment.
-SUMMARY_CANARY_PERCENT = "0"
-SUMMARY_CANARY_GATEWAY_ID = ""
-SUMMARY_CANARY_UNTIL = ""
+# Use an authenticated Gateway with Unified Billing and no provider keys.
+CF_AI_GATEWAY_ID = "default"
+# Non-agent summaries use this model. Agent summaries use Luna with Haiku 5.5 fallback.
+SUMMARY_MODEL = "anthropic/claude-haiku-4.5"
 DAILY_SUMMARY_LIMIT = 80
-WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
-# Article ranking has its own model settings for each provider route.
-RANK_MODEL = "claude-haiku-4-5-20251001"
-RANK_WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+# Ranking is independent of the summary route.
+RANK_MODEL = "anthropic/claude-haiku-4.5"
 TURNSTILE_SITE_KEY = "0x4AAAAAAD5FSIrh2Xu_PuNh"
 PUBLIC_BASE_URL = "https://clipfeed.iuma.dev"
 # Shown as a GitHub icon link in the header and the footer's license link
@@ -32,28 +28,11 @@ PUBLIC_BASE_URL = "https://clipfeed.iuma.dev"
 # forkability policy, never an owner-specific default), so both links are
 # simply hidden until you set this to your own fork's repo URL.
 REPO_URL = "https://github.com/iumalabs/clipfeed"
-# Task 41 Part C: the task spec asked for 10 -> 6, but the recomputed worst
-# case (SUMMARIZE_CALL_TIMEOUT_MS x2 + JUDGE_CALL_TIMEOUT_MS x2 + fetch/embed/
-# image/extract overhead ~= 357s) leaves 6 minutes (360s) only ~3s of
-# margin -- not enough to avoid killing genuinely-still-working live jobs.
-# Set to 8 instead; see CLAUDE.md/PR description for the full arithmetic.
-PENDING_TIMEOUT_MIN = 8
-# Task 65: worst-case per-message pipeline duration (SUMMARIZE_CALL_TIMEOUT_MS
-# x2 + JUDGE_CALL_TIMEOUT_MS x2 + overhead ~= 357s, see PENDING_TIMEOUT_MIN's
-# own comment above) times ceil(AGENT_DAILY_PICKS / max_concurrency) gives the
-# worst-case time for a single agent run's burst to fully drain through the
-# clipfeed-jobs consumer (max_concurrency = 3 below): at the old
-# AGENT_DAILY_PICKS default of 10 that's ceil(10/3) x 357s ~= 24 min, already
-# uncomfortably close to the old 30-minute default here; raising
-# AGENT_DAILY_PICKS to 20 pushed the same math to ceil(20/3) x 357s ~= 42 min
-# -- past the old timeout, so tail messages in a big burst were being marked
-# 'queue: never picked up' while genuinely still waiting behind backpressure,
-# not actually lost. Doubled to keep pace, landing back at a similar ~40%
-# margin over the recomputed worst case. Now that the agent runs twice a day
-# (AGENT_HOUR_UTC_2) at 15 picks/run instead of once at 20, the per-burst
-# worst case is actually smaller (ceil(15/3) x 357s ~= 30 min) — this value
-# is left unchanged since it already comfortably covers that.
-QUEUE_WAIT_TIMEOUT_MIN = 60
+# Two summary generations with fallback (up to 120s each), two judge checks
+# with retries (up to 180s each), and article processing overhead.
+PENDING_TIMEOUT_MIN = 12
+# A 20-pick burst with three consumers may wait through six earlier batches.
+QUEUE_WAIT_TIMEOUT_MIN = 90
 INTEREST_TOPICS = "AI/LLMs and their engineering; computer hardware — CPUs, GPUs, NVIDIA/Intel/AMD, chips; Linux — kernel, distributions, open source ecosystem; software development and programming languages; Cloudflare and edge computing; security — vulnerabilities, breaches, exploits, threat research; notable science/tech news"
 AGENT_HOUR_UTC = "5"
 # Second daily run of the same agent (see scheduled.ts) — halves the worst-

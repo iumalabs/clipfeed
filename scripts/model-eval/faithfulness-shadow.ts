@@ -10,6 +10,7 @@ import type {
 } from "../../packages/shared/src/types.ts";
 import { cloudflareUrl, object, sha256 } from "./dataset.ts";
 import type { FaithfulnessAccess } from "./faithfulness-run.ts";
+import { evalInferenceHeaders } from "./providers.ts";
 
 type Verdict = "supported" | "unsupported" | "contradicted";
 type GateVerdict = FaithfulnessVerdict;
@@ -305,13 +306,7 @@ export async function runFaithfulnessShadow(
         ]));
         const response = await fetcher(cloudflareUrl(access.account, "/ai/run"), {
           method: "POST",
-          headers: {
-            authorization: `Bearer ${access.token}`,
-            "content-type": "application/json",
-            "cf-aig-gateway-id": access.gateway,
-            "cf-aig-skip-cache": "true",
-            "cf-aig-collect-log-payload": "false",
-          },
+          headers: evalInferenceHeaders(access),
           body: JSON.stringify({
             model: model.id,
             input: { model: model.id.split("/").at(-1), state, questions },

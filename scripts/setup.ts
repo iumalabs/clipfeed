@@ -331,43 +331,7 @@ async function applyMigrations(): Promise<void> {
   }
 }
 
-// Only checks which secret NAMES are set (Cloudflare's API never exposes
-// values) — this script never reads or prints a secret value.
-async function reportSecrets(): Promise<void> {
-  const result = await runWrangler(["secret", "list"]);
-  let existing = new Set<string>();
-  if (result.code === 0) {
-    try {
-      existing = new Set((JSON.parse(result.stdout) as { name: string }[]).map((s) => s.name));
-    } catch {
-      // Worker probably hasn't been deployed yet — treat as no secrets set.
-    }
-  }
-
-  const status = (name: string) => existing.has(name) ? "set" : "NOT SET";
-  console.log("Secrets (checked by name only, values are never read or printed):");
-  console.log(`  ANTHROPIC_API_KEY (direct mode):  ${status("ANTHROPIC_API_KEY")}`);
-  console.log(`  AI_GATEWAY_URL (gateway mode):     ${status("AI_GATEWAY_URL")}`);
-  console.log(`  CF_AIG_TOKEN (gateway mode):       ${status("CF_AIG_TOKEN")}\n`);
-
-  console.log("Choose ONE LLM mode and set its secret(s):\n");
-  console.log("  Direct mode (simplest):");
-  console.log("    deno run -A npm:wrangler secret put ANTHROPIC_API_KEY\n");
-  console.log("  AI Gateway mode (recommended — usage/cost visibility, provider-key rotation");
-  console.log("  without a redeploy):");
-  console.log('    1. Create a Gateway named "clipfeed" in the dashboard (AI > AI Gateway).');
-  console.log("    2. Store a provider key (BYOK) or load Unified Billing credits on it.");
-  console.log("    deno run -A npm:wrangler secret put AI_GATEWAY_URL");
-  console.log(
-    "    deno run -A npm:wrangler secret put CF_AIG_TOKEN   (only if the gateway requires auth)",
-  );
-}
-
-// Task 31: neither var is provisioned by this script (nothing to create or
-// detect a live value for), so — same spirit as reportSecrets() above,
-// checked by presence only — just flag when either is still the empty
-// [vars] default and explain what staying unset means, without prompting or
-// auto-filling either one.
+// These [vars] depend on the fork and are not provisioned by setup.
 function printDeploymentVarsReminder(toml: string): void {
   const repoUrl = readVarValue(toml, "REPO_URL");
   const publicBaseUrl = readVarValue(toml, "PUBLIC_BASE_URL");
@@ -448,7 +412,10 @@ async function main(): Promise<void> {
   await ensureR2Bucket(created, reused);
   await applyMigrations();
   console.log();
-  await reportSecrets();
+  console.log(
+    "Create an authenticated AI Gateway without provider keys, enable Workers AI Unified Billing, " +
+      "load credits, and set CF_AI_GATEWAY_ID in wrangler.toml (default: default).",
+  );
   console.log();
   printDeploymentVarsReminder(toml);
   printChecklist(created, reused);

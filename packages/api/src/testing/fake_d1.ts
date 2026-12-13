@@ -152,6 +152,7 @@ function applyWhereConditions(
 
 export class FakeD1 implements D1Database {
   rows: FakeRow[] = [];
+  summaryBudget = new Map<string, number>();
 
   prepare(sql: string): D1PreparedStatement {
     const normalized = sql.replace(/\s+/g, " ").trim();
@@ -192,6 +193,11 @@ export class FakeD1 implements D1Database {
   }
 
   private execute(sql: string, values: unknown[]): void {
+    if (sql.startsWith("UPDATE daily_summary_budget")) {
+      const [calls, day] = values as [number, string];
+      this.summaryBudget.set(day, this.summaryBudget.get(day)! - calls);
+      return;
+    }
     if (sql.startsWith("INSERT INTO articles")) {
       const cols = sql.match(/\(([^)]+)\)\s+VALUES/)![1].split(",").map((c) => c.trim());
       const row: FakeRow = defaultRowFromSchema();
@@ -322,6 +328,17 @@ export class FakeD1 implements D1Database {
   }
 
   private queryUnprojected(sql: string, values: unknown[]): FakeRow[] {
+    if (sql.startsWith("INSERT INTO daily_summary_budget")) {
+      const [day, seed, calls, limit] = values as [string, number, number, number];
+      const used = (this.summaryBudget.get(day) ?? seed) + calls;
+      if (seed + calls > limit || used > limit) return [];
+      this.summaryBudget.set(day, used);
+      return [{ used }];
+    }
+    if (sql.startsWith("SELECT used FROM daily_summary_budget")) {
+      const used = this.summaryBudget.get(values[0] as string);
+      return used === undefined ? [] : [{ used }];
+    }
     if (sql === "SELECT id FROM articles WHERE url = ?") {
       const row = this.rows.find((r) => r.url === values[0]);
       return row ? [{ id: row.id }] : [];

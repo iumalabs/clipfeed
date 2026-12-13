@@ -164,9 +164,7 @@ declare global {
     ASSETS: Fetcher;
     AI: Ai;
     SUMMARY_MODEL: string;
-    WORKERS_AI_MODEL: string;
     RANK_MODEL?: string;
-    RANK_WORKERS_AI_MODEL?: string;
     DAILY_SUMMARY_LIMIT: number;
     // Stale-pending sweeper (see sweepStalePending in db.ts): a 'pending' row
     // whose processing_started_at is older than this many minutes is lazily
@@ -189,17 +187,8 @@ declare global {
     // correspondingly wider budget here, or this fires on messages that are
     // still genuinely in flight, not lost).
     QUEUE_WAIT_TIMEOUT_MIN: number;
-    // LLM credentials/routing: pick one mode, in priority order —
-    // AI Gateway (AI_GATEWAY_URL [+ CF_AIG_TOKEN]) > direct (ANTHROPIC_API_KEY)
-    // > Workers AI (no config needed, the AI binding above, free-tier
-    // default). The two secrets/key are secrets (`wrangler secret put`),
-    // never [vars].
-    ANTHROPIC_API_KEY?: string;
-    AI_GATEWAY_URL?: string;
-    CF_AIG_TOKEN?: string;
-    SUMMARY_CANARY_GATEWAY_ID?: string;
-    SUMMARY_CANARY_PERCENT?: string;
-    SUMMARY_CANARY_UNTIL?: string;
+    // Workers AI binding authentication is handled by Cloudflare.
+    CF_AI_GATEWAY_ID?: string;
     // Owner-tunable summary length: total body characters (all paragraphs,
     // per language) to aim for. [vars] string (like AGENT_HOUR_UTC below),
     // parsed defensively by summarize.ts's parseSummaryBodyTargetChars — a
@@ -357,12 +346,8 @@ declare global {
     //     articles.faithfulness_enforced_at). "false" reverts to the
     //     original signal-only behavior: verdict stored, article proceeds
     //     to 'ready' regardless, no remediation ever attempted.
-    //   FAITHFULNESS_JUDGE_MODEL: the Workers AI model id to judge with,
-    //     default "@cf/meta/llama-3.3-70b-instruct-fp8-fast" — same
-    //     default as WORKERS_AI_MODEL above, but a separate setting since
-    //     an owner running Claude via gateway/direct for summarization
-    //     still wants a specific (and possibly different) Llama judge
-    //     model.
+    //   FAITHFULNESS_JUDGE_MODEL: the Workers AI model ID used via AI Gateway
+    //     for judging, independent of the summarization model.
     FAITHFULNESS_CHECK?: string;
     FAITHFULNESS_ENFORCE?: string;
     FAITHFULNESS_JUDGE_MODEL?: string;

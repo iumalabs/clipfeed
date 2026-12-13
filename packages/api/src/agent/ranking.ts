@@ -1,7 +1,7 @@
 import "../env.d.ts";
 import type { Candidate, SourceConfig } from "./agent-types.ts";
-import { callRankingLlm, stripJsonFences } from "../pipeline/summarize.ts";
-import { selectProviderMode } from "../pipeline/pipeline.ts";
+import { requestGatewayText, resolveChatModel } from "../pipeline/ai-gateway.ts";
+import { stripJsonFences, SUMMARIZE_CALL_TIMEOUT_MS, withTimeout } from "../pipeline/summarize.ts";
 import { findRecentTitles } from "../articles/db.ts";
 import { titleSimilarity } from "../lib/title-similarity.ts";
 import { loadCurationConfig } from "./curation.ts";
@@ -503,18 +503,26 @@ export async function rankCandidates(
 
   const pickCount = parseAgentDailyPicks(env.AGENT_DAILY_PICKS);
   const recentTitles = await loadRankingRecentTitles(env.DB, now);
-  const mode = selectProviderMode({
-    aiGatewayUrl: env.AI_GATEWAY_URL,
-    cfAigToken: env.CF_AIG_TOKEN,
-    anthropicApiKey: env.ANTHROPIC_API_KEY,
-  });
+  const model = resolveChatModel(env.RANK_MODEL?.trim() || env.SUMMARY_MODEL);
   const prompts = buildRankPrompts(interests, candidates, sources, pickCount);
   const validIds = new Set(candidates.map((c) => c.id));
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const raw = await callRankingLlm(mode, env, prompts.system, prompts.user, RANK_MAX_TOKENS);
-      const items = parseRankedItems(raw, validIds, prompts.topicVocabulary, prompts.maxItems);
+      const response = await withTimeout(
+        requestGatewayText(env, "ranking", model, prompts.system, prompts.user, RANK_MAX_TOKENS, {
+          attempt: attempt + 1,
+        }),
+        SUMMARIZE_CALL_TIMEOUT_MS,
+        "ranking timed out",
+      );
+      if (!response.usable || response.truncated) continue;
+      const items = parseRankedItems(
+        response.text,
+        validIds,
+        prompts.topicVocabulary,
+        prompts.maxItems,
+      );
       if (items) {
         const composition = selectPicks(
           items,

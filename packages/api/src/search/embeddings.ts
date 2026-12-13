@@ -1,4 +1,5 @@
 import "../env.d.ts";
+import { runGatewayModel } from "../pipeline/ai-gateway.ts";
 import { withTimeout } from "../pipeline/summarize.ts";
 
 // Semantic dedup (agent-pool.ts) + semantic search (GET /api/search) share
@@ -109,9 +110,15 @@ export function assertEmbeddingDimensions(vector: number[], expected: number): v
 // treating it as best-effort, per this task's "embed failures must never
 // fail the article" requirement; this function itself stays honest about
 // failure rather than swallowing it.
-export async function embedText(ai: Ai, model: string, text: string): Promise<number[]> {
+export async function embedText(
+  ai: Ai,
+  model: string,
+  text: string,
+  gatewayId?: string,
+  role = "embedding",
+): Promise<number[]> {
   const raw = await withTimeout(
-    ai.run(model, { text }),
+    runGatewayModel(ai, gatewayId, role, model, { text }),
     EMBEDDING_CALL_TIMEOUT_MS,
     `timed out after ${EMBEDDING_CALL_TIMEOUT_MS}ms`,
   );

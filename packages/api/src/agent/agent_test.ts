@@ -1,4 +1,5 @@
 import "../env.d.ts";
+import { fakeGatewayAi } from "../testing/fake_gateway.ts";
 import { assertEquals } from "@std/assert";
 import { runAgentJob } from "./agent.ts";
 import { readAgentRunHistory } from "./agent-run-tracker.ts";
@@ -108,7 +109,7 @@ function stubFetch(opts: { anthropicStatus?: number } = {}): () => void {
       return Promise.resolve(new Response(rssFixture(feedMatch[1], 2), { status: 200 }));
     }
 
-    if (matchesHost(input, "api.anthropic.com")) {
+    if (matchesHost(input, "gateway.example.test")) {
       if (opts.anthropicStatus && opts.anthropicStatus !== 200) {
         return Promise.resolve(new Response("server error", { status: opts.anthropicStatus }));
       }
@@ -140,13 +141,9 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     DB: new FakeD1() as unknown as D1Database,
     CACHE: new FakeKV() as unknown as KVNamespace,
     ASSETS: {} as Fetcher,
-    AI: {
-      run(): Promise<unknown> {
-        throw new Error("AI.run should not be called for this branch");
-      },
-    },
-    SUMMARY_MODEL: "test-model",
-    WORKERS_AI_MODEL: "test-workers-ai-model",
+    AI: fakeGatewayAi,
+    SUMMARY_MODEL: "anthropic/test-model",
+
     DAILY_SUMMARY_LIMIT: 50,
     PENDING_TIMEOUT_MIN: 10,
     QUEUE_WAIT_TIMEOUT_MIN: 30,
@@ -156,7 +153,7 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     AGENT_DAILY_PICKS: "10",
     SUMMARY_BODY_TARGET_CHARS: "1200",
     DIGEST_HOUR_UTC: "6",
-    ANTHROPIC_API_KEY: "sk-direct",
+
     ...overrides,
   };
 }
@@ -324,7 +321,7 @@ Deno.test("runAgentJob: re-running within the same day does not duplicate articl
     if (feedMatch) {
       return Promise.resolve(new Response(rssFixture(feedMatch[1], 1), { status: 200 }));
     }
-    if (matchesHost(input, "api.anthropic.com")) {
+    if (matchesHost(input, "gateway.example.test")) {
       const body = JSON.parse(String(init?.body)) as { system: string };
       if (body.system.includes("rank")) {
         return Promise.resolve(anthropicText("not valid json"));
@@ -387,7 +384,7 @@ Deno.test("runAgentJob: pool-stage title duplicates are counted and logged in th
     if (hostname === "feeds.example.com") {
       return Promise.resolve(new Response(duplicateTitleFeed, { status: 200 }));
     }
-    if (hostname === "api.anthropic.com") {
+    if (hostname === "gateway.example.test") {
       const body = JSON.parse(String(init?.body)) as { system: string };
       if (body.system.includes("rank")) return Promise.resolve(anthropicText("not valid json"));
       return Promise.resolve(anthropicText(JSON.stringify(VALID_SUMMARY)));

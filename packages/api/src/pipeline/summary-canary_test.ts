@@ -1,120 +1,165 @@
-import { assertEquals, assertRejects } from "@std/assert";
+import { assert, assertEquals, assertRejects } from "@std/assert";
+import { DEFAULT_HAIKU_MODEL, HAIKU_FALLBACK_MODEL, LUNA_MODEL } from "./ai-gateway.ts";
+import { SummaryBudgetExhausted } from "./cost-guard.ts";
 import { FEW_SHOT_EXAMPLE_SUMMARY } from "./summarize.ts";
-import { summarizeCanaryArticle, summaryCanaryGateway } from "./summary-canary.ts";
+import { summarizeThroughGateway } from "./summary-canary.ts";
 
 const article = {
-  title: "Fictional Co. raises the price of its storage plan",
-  text: "Fictional Co. will raise its storage subscription from $5 to $8 a month on September 1.",
-  targetBodyChars: 800,
+  title: "Storage plan increases",
+  text: "A storage provider raised its prices.",
+  addedVia: "agent",
 };
 const validText = JSON.stringify(FEW_SHOT_EXAMPLE_SUMMARY);
-const lunaReply = {
+const luna = {
   status: "completed",
   output: [{ type: "message", content: [{ type: "output_text", text: validText }] }],
 };
-const haikuReply = { stop_reason: "end_turn", content: [{ type: "text", text: validText }] };
+const haiku = { content: [{ type: "text", text: validText }] };
 
-Deno.test("summary canary selection requires a configured share and first agent queue delivery", () => {
-  const now = new Date("2026-12-12T00:00:00Z");
-  const settings = {
-    SUMMARY_CANARY_PERCENT: "10",
-    SUMMARY_CANARY_GATEWAY_ID: "test",
-    SUMMARY_CANARY_UNTIL: "2026-12-19T00:00:00Z",
-  };
-  const articles = Array.from({ length: 100 }, (_, i) => ({
-    id: String(i),
-    addedVia: "agent",
-    processingAttempt: 1,
-  }));
-  const enrolled = articles.find((item) => summaryCanaryGateway(settings, item, now) === "test")!;
-  assertEquals(summaryCanaryGateway(settings, enrolled, now), "test");
-  assertEquals(
-    summaryCanaryGateway({ ...settings, SUMMARY_CANARY_PERCENT: "0" }, enrolled, now),
-    null,
-  );
-  assertEquals(
-    summaryCanaryGateway({ ...settings, SUMMARY_CANARY_PERCENT: "11" }, enrolled, now),
-    null,
-  );
-  assertEquals(
-    summaryCanaryGateway({ ...settings, SUMMARY_CANARY_GATEWAY_ID: "" }, enrolled, now),
-    null,
-  );
-  assertEquals(
-    summaryCanaryGateway({ ...settings, SUMMARY_CANARY_UNTIL: "" }, enrolled, now),
-    null,
-  );
-  assertEquals(
-    summaryCanaryGateway(settings, enrolled, new Date(settings.SUMMARY_CANARY_UNTIL)),
-    null,
-  );
-  assertEquals(summaryCanaryGateway(settings, { ...enrolled, addedVia: "manual" }, now), null);
-  assertEquals(summaryCanaryGateway(settings, { ...enrolled, processingAttempt: 2 }, now), null);
-});
-
-Deno.test("valid Luna output uses Responses and completes without calling the fallback", async () => {
-  let reserved = 0;
-  const calls: string[] = [];
-  const summary = await summarizeCanaryArticle(
-    {
-      run(model, payload, options) {
-        calls.push(model);
-        assertEquals(options?.gateway.metadata?.trial, "clipfeed-summary-canary");
-        assertEquals(options?.gateway.skipCache, true);
-        assertEquals(options?.gateway.collectLog, false);
-        assertEquals((payload as { store: boolean }).store, false);
-        return Promise.resolve(lunaReply);
-      },
+function budget(limit: number) {
+  let used = 0;
+  return {
+    get used() {
+      return used;
     },
-    "test",
-    article,
-    () => Promise.resolve(++reserved === 1),
-  );
-  assertEquals(summary?.summary.title_ru, FEW_SHOT_EXAMPLE_SUMMARY.title_ru);
-  assertEquals(summary?.model, "openai/gpt-6-luna");
-  assertEquals(calls, ["openai/gpt-6-luna"]);
-});
-
-Deno.test("Haiku still has its reserved call when Luna requires fallback at the daily limit", async () => {
-  const calls: string[] = [];
-  let reserved = 0;
-  const summary = await summarizeCanaryArticle(
-    {
-      run(model, _payload, options) {
-        calls.push(model);
-        assertEquals(options?.gateway.metadata?.role, calls.length === 1 ? "primary" : "fallback");
-        return Promise.resolve(
-          calls.length === 1 ? { status: "completed", output: [] } : haikuReply,
-        );
-      },
+    reserve(calls: number) {
+      if (used + calls > limit) return Promise.resolve(false);
+      used += calls;
+      return Promise.resolve(true);
     },
-    "test",
-    article,
-    () => Promise.resolve(++reserved === 1),
-  );
-  assertEquals(summary?.summary.title_ru, FEW_SHOT_EXAMPLE_SUMMARY.title_ru);
-  assertEquals(summary?.model, "anthropic/claude-haiku-5.5");
-  assertEquals(reserved, 2);
-  assertEquals(calls, ["openai/gpt-6-luna", "anthropic/claude-haiku-5.5"]);
-});
-
-Deno.test("canary makes no inference without an extra slot and masks provider failures", async () => {
-  const calls: string[] = [];
-  const ai: Ai = {
-    run(model) {
-      calls.push(model);
-      return Promise.reject(new Error("Private upstream error"));
+    release(calls: number) {
+      used -= calls;
+      return Promise.resolve();
     },
   };
-  assertEquals(
-    await summarizeCanaryArticle(ai, "test", article, () => Promise.resolve(false)),
-    null,
+}
+
+Deno.test("agent summary runs Luna through the Gateway and refunds unused fallback", async () => {
+  const available = budget(2);
+  const calls: string[] = [];
+  const result = await summarizeThroughGateway(
+    {
+      SUMMARY_MODEL: DEFAULT_HAIKU_MODEL,
+      CF_AI_GATEWAY_ID: "testing-gateway",
+      AI: {
+        run(model, payload, options) {
+          calls.push(model);
+          assertEquals(options?.gateway.id, "testing-gateway");
+          assertEquals(options?.gateway.collectLog, false);
+          assertEquals(options?.gateway.metadata?.route, "summary");
+          assertEquals((payload as { store: boolean }).store, false);
+          return Promise.resolve(luna);
+        },
+      },
+    },
+    article,
+    available,
   );
-  assertEquals(calls, []);
+  assertEquals(calls, [LUNA_MODEL]);
+  assertEquals(result.summary, FEW_SHOT_EXAMPLE_SUMMARY);
+  assertEquals(available.used, 1);
+});
+
+Deno.test("agent summary uses only Haiku 5.5 with one slot and calls neither model at zero", async () => {
+  const calls: string[] = [];
+  const env = {
+    SUMMARY_MODEL: DEFAULT_HAIKU_MODEL,
+    AI: {
+      run(model: string) {
+        calls.push(model);
+        return Promise.resolve(haiku);
+      },
+    },
+  };
+  const one = budget(1);
+  assertEquals((await summarizeThroughGateway(env, article, one)).model, HAIKU_FALLBACK_MODEL);
   await assertRejects(
-    () => summarizeCanaryArticle(ai, "test", article, () => Promise.resolve(true)),
-    Error,
-    "Luna canary and Haiku fallback failed",
+    () => summarizeThroughGateway(env, article, budget(0)),
+    SummaryBudgetExhausted,
   );
-  assertEquals(calls, ["openai/gpt-6-luna", "anthropic/claude-haiku-5.5"]);
+  assertEquals(calls, [HAIKU_FALLBACK_MODEL]);
+  assertEquals(one.used, 1);
+});
+
+for (const first of ["provider failure", "invalid response"] as const) {
+  Deno.test(`agent summary falls back after ${first} without overspending`, async () => {
+    const calls: string[] = [];
+    const available = budget(3);
+    const result = await summarizeThroughGateway(
+      {
+        SUMMARY_MODEL: DEFAULT_HAIKU_MODEL,
+        AI: {
+          run(model, payload, options) {
+            calls.push(model);
+            assertEquals(options?.gateway.metadata?.route, "summary-remediation");
+            assert(JSON.stringify(payload).includes("unsupported claim"));
+            if (model !== LUNA_MODEL) return Promise.resolve(haiku);
+            if (first === "provider failure") {
+              return Promise.reject(new Error("Private provider error"));
+            }
+            return Promise.resolve({ status: "completed", output: [] });
+          },
+        },
+      },
+      { ...article, priorViolations: "unsupported claim", priorViolationsKind: "faithfulness" },
+      available,
+    );
+    const primary = first === "provider failure" ? [LUNA_MODEL] : [LUNA_MODEL, LUNA_MODEL];
+    assertEquals(calls, [...primary, HAIKU_FALLBACK_MODEL]);
+    assertEquals(available.used, calls.length);
+    assertEquals(result.model, HAIKU_FALLBACK_MODEL);
+  });
+}
+
+Deno.test("Luna timeout triggers reserved Haiku fallback without another Luna call", async () => {
+  const original = globalThis.setTimeout;
+  let firstTimer = true;
+  globalThis.setTimeout = ((callback: () => void, delay?: number) => {
+    const timeout = firstTimer ? 0 : delay;
+    firstTimer = false;
+    return original(callback, timeout);
+  }) as typeof setTimeout;
+  try {
+    const calls: string[] = [];
+    const available = budget(2);
+    const result = await summarizeThroughGateway(
+      {
+        AI: {
+          run(model) {
+            calls.push(model);
+            return model === LUNA_MODEL ? new Promise(() => {}) : Promise.resolve(haiku);
+          },
+        },
+      },
+      article,
+      available,
+    );
+    assertEquals(result.model, HAIKU_FALLBACK_MODEL);
+    assertEquals(calls, [LUNA_MODEL, HAIKU_FALLBACK_MODEL]);
+    assertEquals(available.used, 2);
+  } finally {
+    globalThis.setTimeout = original;
+  }
+});
+
+Deno.test("an invalid primary response cannot consume the slot reserved for fallback", async () => {
+  const calls: string[] = [];
+  const available = budget(2);
+  const result = await summarizeThroughGateway(
+    {
+      AI: {
+        run(model) {
+          calls.push(model);
+          return Promise.resolve(
+            model === LUNA_MODEL ? { status: "completed", output: [] } : haiku,
+          );
+        },
+      },
+    },
+    article,
+    available,
+  );
+  assertEquals(result.model, HAIKU_FALLBACK_MODEL);
+  assertEquals(calls, [LUNA_MODEL, HAIKU_FALLBACK_MODEL]);
+  assertEquals(available.used, 2);
 });

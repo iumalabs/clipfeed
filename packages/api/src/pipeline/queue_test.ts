@@ -1,4 +1,5 @@
 import "../env.d.ts";
+import { fakeGatewayAi } from "../testing/fake_gateway.ts";
 import { assertEquals } from "@std/assert";
 import {
   DEAD_LETTER_QUEUE_NAME,
@@ -83,9 +84,9 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     DB: new FakeD1(),
     CACHE: new MapKv(),
     ASSETS: { fetch: () => Promise.resolve(new Response("not used")) },
-    AI: { run: () => Promise.reject(new Error("AI.run should not be called in these tests")) },
-    SUMMARY_MODEL: "test-model",
-    WORKERS_AI_MODEL: "test-workers-ai-model",
+    AI: fakeGatewayAi,
+    SUMMARY_MODEL: "anthropic/test-model",
+
     DAILY_SUMMARY_LIMIT: 50,
     PENDING_TIMEOUT_MIN: 10,
     QUEUE_WAIT_TIMEOUT_MIN: 30,
@@ -95,7 +96,7 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     AGENT_DAILY_PICKS: "10",
     SUMMARY_BODY_TARGET_CHARS: "1200",
     DIGEST_HOUR_UTC: "6",
-    ANTHROPIC_API_KEY: "test-key",
+
     ...overrides,
   };
 }
@@ -124,7 +125,7 @@ function stubFetch(opts: { anthropicText?: string } = {}): {
     }
 
     const parsedUrl = new URL(url);
-    if (parsedUrl.protocol === "https:" && parsedUrl.hostname === "api.anthropic.com") {
+    if (parsedUrl.protocol === "https:" && parsedUrl.hostname === "gateway.example.test") {
       return Promise.resolve(
         new Response(
           JSON.stringify({
@@ -267,10 +268,10 @@ Deno.test("processQueueMessage: unknown article id is a no-op, never throws", as
 Deno.test("processQueueMessage: 'process' kind retrying a previous 'content' failure carries priorViolations into the summarize call", async () => {
   const env = makeEnv();
   const originalFetch = globalThis.fetch;
-  let capturedAnthropicBody: { messages: { content: string }[] } | undefined;
+  let capturedAnthropicBody: { model: string; messages: { content: string }[] } | undefined;
   globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
     const url = input.toString();
-    if (new URL(url).hostname === "api.anthropic.com") {
+    if (new URL(url).hostname === "gateway.example.test") {
       capturedAnthropicBody = JSON.parse(String(init?.body));
       return Promise.resolve(
         new Response(
@@ -286,6 +287,9 @@ Deno.test("processQueueMessage: 'process' kind retrying a previous 'content' fai
 
   try {
     await insertPending(env, "a-content-retry", "https://example.com/content-retry");
+    const db = env.DB as unknown as FakeD1;
+    const row = db.rows.find((r) => r.id === "a-content-retry")!;
+    row.added_via = "agent";
     // Simulate a previous run that failed content validation, then the
     // healing sweep (or a manual retry) re-queuing it — markArticlePending
     // deliberately leaves error/fail_class in place (see db.ts) so this is
@@ -303,9 +307,8 @@ Deno.test("processQueueMessage: 'process' kind retrying a previous 'content' fai
       queueMessageId: "test-msg",
     });
 
-    const db = env.DB as unknown as FakeD1;
-    const row = db.rows.find((r) => r.id === "a-content-retry")!;
     assertEquals(row.status, "ready");
+    assertEquals(capturedAnthropicBody?.model, "openai/gpt-6-luna");
     const firstMessage = capturedAnthropicBody?.messages[0]?.content ?? "";
     assertEquals(firstMessage.includes("A previous attempt failed validation with:"), true);
     assertEquals(
@@ -323,7 +326,7 @@ Deno.test("processQueueMessage: 'process' kind retrying a 'transient' failure do
   let capturedAnthropicBody: { messages: { content: string }[] } | undefined;
   globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
     const url = input.toString();
-    if (new URL(url).hostname === "api.anthropic.com") {
+    if (new URL(url).hostname === "gateway.example.test") {
       capturedAnthropicBody = JSON.parse(String(init?.body));
       return Promise.resolve(
         new Response(

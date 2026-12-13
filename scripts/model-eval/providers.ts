@@ -62,6 +62,48 @@ export interface GatewayAccess extends CloudflareAccess {
   gateway: string;
 }
 
+export async function requireUnifiedGateway(
+  access: GatewayAccess,
+  fetcher = fetch,
+): Promise<GatewayAccess> {
+  const base = cloudflareUrl(
+    access.account,
+    `/ai-gateway/gateways/${encodeURIComponent(access.gateway)}`,
+  );
+  const headers = { authorization: `Bearer ${access.token}` };
+  const [gatewayResponse, providersResponse] = await Promise.all(
+    [base, `${base}/provider_configs?per_page=50`].map((url) =>
+      fetcher(url, { headers, signal: AbortSignal.timeout(15_000) })
+    ),
+  );
+  if (!gatewayResponse.ok || !providersResponse.ok) {
+    throw new Error(
+      "Cannot verify AI Gateway settings and stored keys with this Cloudflare token.",
+    );
+  }
+  const gateway = object(object(await gatewayResponse.json()).result);
+  const providers = object(await providersResponse.json()).result;
+  if (
+    gateway.authentication !== true || gateway.byok_only !== false ||
+    gateway.workers_ai_billing_mode !== "unified" || !Array.isArray(providers) ||
+    providers.length !== 0
+  ) {
+    throw new Error("Evaluation requires an authenticated Unified Billing Gateway without BYOK.");
+  }
+  return access;
+}
+
+export function evalInferenceHeaders(access: GatewayAccess): Headers {
+  return new Headers({
+    authorization: `Bearer ${access.token}`,
+    "content-type": "application/json",
+    "cf-aig-gateway-id": access.gateway,
+    "cf-aig-skip-cache": "true",
+    "cf-aig-collect-log-payload": "false",
+    "cf-aig-metadata": JSON.stringify({ app: "clipfeed", route: "evaluation" }),
+  });
+}
+
 export interface ModelReply {
   text: string;
   returnedModel: string | null;
@@ -224,13 +266,7 @@ export async function requestModel(
       body = { model: model.id, input: { messages, max_tokens: budget, ...model.options } };
       break;
   }
-  const headers = new Headers({
-    authorization: `Bearer ${access.token}`,
-    "content-type": "application/json",
-    "cf-aig-gateway-id": access.gateway,
-    "cf-aig-skip-cache": "true",
-    "cf-aig-collect-log-payload": "false",
-  });
+  const headers = evalInferenceHeaders(access);
   if (model.protocol === "messages") headers.set("anthropic-version", "2023-06-01");
   if (model.protocol !== "workers") headers.set("cf-aig-allowed-providers", model.provider);
   const response = await fetcher(cloudflareUrl(access.account, path), {

@@ -70,7 +70,6 @@ async function notifyTelegram(env: Env, notify: QueueNotify, articleId: string):
 export async function processQueueMessage(
   env: Env,
   message: QueueMessage,
-  deliveryAttempt?: number,
 ): Promise<void> {
   // Task 41 Part C: the very first thing a consumer invocation does for
   // this row — see db.ts's sweepStalePending, which uses this to tell
@@ -114,10 +113,6 @@ export async function processQueueMessage(
       source: article.source,
       addedAt: article.added_at,
       alreadyEnforced,
-      processingAttempt: article.status === "pending" && article.error === null &&
-          article.summary_json === null
-        ? deliveryAttempt
-        : undefined,
     });
   } else if (message.kind === "translate") {
     // Task 35 Part A §3: requires stored full_text to generate the EN
@@ -135,6 +130,7 @@ export async function processQueueMessage(
         id: article.id,
         title: article.title,
         fullText: article.full_text,
+        addedVia: article.added_via,
       });
     }
   } else {

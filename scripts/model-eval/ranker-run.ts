@@ -8,7 +8,7 @@ import {
 import type { RankPrompts } from "../../packages/api/src/agent/ranking.ts";
 import type { SourceConfig } from "../../packages/api/src/agent/agent-types.ts";
 import type { GatewayAccess } from "./providers.ts";
-import { models, requestModel } from "./providers.ts";
+import { evalInferenceHeaders, models, requestModel } from "./providers.ts";
 import { type RankerDataset, validateRankerDataset } from "./ranker-dataset.ts";
 
 export interface RankerModelResult {
@@ -169,13 +169,7 @@ async function runClef(
         }/ai/run/${model.id}`,
         {
           method: "POST",
-          headers: {
-            authorization: `Bearer ${access.token}`,
-            "content-type": "application/json",
-            "cf-aig-gateway-id": access.gateway,
-            "cf-aig-skip-cache": "true",
-            "cf-aig-collect-log-payload": "false",
-          },
+          headers: evalInferenceHeaders(access),
           body: JSON.stringify({ state: payload.state, questions: payload.questions }),
           signal: AbortSignal.timeout(180_000),
         },

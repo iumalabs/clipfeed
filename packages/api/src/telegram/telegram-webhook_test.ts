@@ -1,4 +1,5 @@
 import "../env.d.ts";
+import { fakeGatewayAi } from "../testing/fake_gateway.ts";
 import { assertEquals } from "@std/assert";
 import { app } from "../index.ts";
 import { FakeD1 } from "../testing/fake_d1.ts";
@@ -78,9 +79,9 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
       },
     },
     ASSETS: { fetch: () => Promise.resolve(new Response("not used")) },
-    AI: { run: () => Promise.reject(new Error("AI.run should not be called in these tests")) },
-    SUMMARY_MODEL: "test-model",
-    WORKERS_AI_MODEL: "test-workers-ai-model",
+    AI: fakeGatewayAi,
+    SUMMARY_MODEL: "anthropic/claude-haiku-4.5",
+
     DAILY_SUMMARY_LIMIT: 50,
     PENDING_TIMEOUT_MIN: 10,
     QUEUE_WAIT_TIMEOUT_MIN: 30,
@@ -90,7 +91,7 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     AGENT_DAILY_PICKS: "10",
     SUMMARY_BODY_TARGET_CHARS: "1200",
     DIGEST_HOUR_UTC: "6",
-    ANTHROPIC_API_KEY: "test-key",
+
     TELEGRAM_BOT_TOKEN: "123:abc",
     TELEGRAM_WEBHOOK_SECRET: WEBHOOK_SECRET,
     TELEGRAM_OWNER_CHAT_ID: OWNER_CHAT_ID,
@@ -151,7 +152,7 @@ function stubFetch(opts: { anthropicStatus?: number } = {}): {
       return Promise.resolve(Response.json({ ok: true, result: true }));
     }
 
-    if (matchesHost(input, "api.anthropic.com")) {
+    if (matchesHost(input, "gateway.example.test")) {
       return Promise.resolve(
         new Response(
           JSON.stringify({ content: [{ type: "text", text: JSON.stringify(VALID_SUMMARY) }] }),

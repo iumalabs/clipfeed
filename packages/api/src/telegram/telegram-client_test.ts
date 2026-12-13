@@ -14,7 +14,7 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
     ASSETS: {} as Fetcher,
     AI: {} as Ai,
     SUMMARY_MODEL: "test-model",
-    WORKERS_AI_MODEL: "test-workers-ai-model",
+
     DAILY_SUMMARY_LIMIT: 50,
     PENDING_TIMEOUT_MIN: 10,
     QUEUE_WAIT_TIMEOUT_MIN: 30,
