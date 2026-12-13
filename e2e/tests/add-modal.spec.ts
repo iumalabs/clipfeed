@@ -78,6 +78,14 @@ test("a clean add closes the modal and inserts the new card at the top of the fe
   await signInAsOwner(page);
   await page.goto("/");
 
+  // The pending fixture confirms the owner feed has replaced the visitor feed.
+  // All 30 yesterday rows appear on the boundary page, after which the initial
+  // loader stops replacing the feed. The mocked POST only inserts a local card.
+  await expect(page.locator('[data-article-id="e2e-page-pollcard"]'))
+    .toBeVisible();
+  await expect(page.locator("#feed-section-yesterday .feed-section-count"))
+    .toHaveText("30");
+
   await page.route("**/api/admin/articles", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     await route.fulfill({
@@ -91,12 +99,7 @@ test("a clean add closes the modal and inserts the new card at the top of the fe
   await page.locator("#add-modal-url").fill(NEW_URL);
   await page.locator("#add-modal-tags").fill("technology, science");
 
-  // Wait for the intercepted response itself, not just the click — the
-  // pagination fixture group's own pending "poll card" (see
-  // pagination.spec.ts) keeps the feed's background poll timer running for
-  // the whole suite, and under load a plain UI-settle assertion can lose the
-  // race against it. Waiting on the actual POST response first makes the
-  // rest of this test deterministic instead of timing-sensitive.
+  // Confirm the click submits the mocked create request before checking the result.
   await Promise.all([
     page.waitForResponse((res) =>
       res.url().includes("/api/admin/articles") &&
