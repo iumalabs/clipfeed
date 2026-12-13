@@ -1045,8 +1045,9 @@ literal false disables it" convention as `FAITHFULNESS_CHECK`.
 parsed defensively (an invalid or missing value falls back to the documented default — `4`/`18`/`20`
 respectively — with a logged warning) rather than disabling anything — the hour vars only bound the
 window and the cap only bounds the count, neither is an on/off switch itself. Always **UTC**,
-regardless of your own timezone. `deno task deploy` (and the CD workflow on merge to `main`) applies
-`wrangler.toml`'s triggers automatically; no separate registration step like the webhook needs.
+regardless of your own timezone. The production deploy runs after Release Please creates a GitHub
+release from a merged release PR. That workflow and `deno task deploy` apply the triggers from
+`wrangler.toml` automatically. The webhook has a separate registration step.
 
 ### Privacy
 
