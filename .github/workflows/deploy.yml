@@ -1,8 +1,17 @@
-name: Deploy
+name: Deploy production
 
 on:
-  push:
-    branches: [main]
+  workflow_call:
+    inputs:
+      release_sha:
+        description: Commit tagged by Release Please
+        required: true
+        type: string
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        required: false
 
 permissions:
   contents: read
@@ -11,8 +20,19 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Validate release commit
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          if [[ ! "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Expected the full commit SHA from Release Please."
+            exit 1
+          fi
+
+      - name: Checkout release commit
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.release_sha }}
 
       - name: Set up Deno
         uses: denoland/setup-deno@v2
@@ -48,9 +68,11 @@ jobs:
             echo "::notice::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not set on this repo (expected for forks) — skipping deploy."
           fi
 
-      - name: Checkout
+      - name: Checkout release commit
         if: env.HAS_DEPLOY_SECRETS == 'true'
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.release_sha }}
 
       - name: Set up Deno
         if: env.HAS_DEPLOY_SECRETS == 'true'

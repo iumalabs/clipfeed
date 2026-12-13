@@ -1,9 +1,8 @@
 name: Release Please
 
-# Separate from ci.yml on purpose, same as release-extension.yml: this only
-# runs on push to main and only opens/updates a release PR (or cuts a
-# GitHub Release + tag once that PR is merged) — it never affects the
-# blocking `check` job's status.
+# Run after pushes to main. Release Please maintains the release PR, then
+# creates the tag and GitHub Release once the PR is merged. The same run
+# deploys the tagged commit to production when a release was created.
 #
 # release-type "simple" (see release-please-config.json) manages
 # CHANGELOG.md and the git tag/GitHub Release only — there's no root
@@ -15,15 +14,30 @@ on:
   push:
     branches: [main]
 
-permissions:
-  contents: write
-  pull-requests: write
-
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      release_sha: ${{ steps.release.outputs.sha }}
     steps:
       - uses: googleapis/release-please-action@v5
+        id: release
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+  deploy-production:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      release_sha: ${{ needs.release-please.outputs.release_sha }}
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
