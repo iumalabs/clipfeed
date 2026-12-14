@@ -1,5 +1,5 @@
 import { cloneElement, type VNode } from "preact";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { nextTooltipOpen, type TooltipEvent } from "../lib/ui/tooltip.ts";
 import { usePrefersReducedMotion, withMotionClass } from "../lib/ui/motion.ts";
 
@@ -30,9 +30,8 @@ export function Tooltip({ text, trigger }: TooltipProps) {
   const dispatch = (event: TooltipEvent) =>
     setOpen((prev) => nextTooltipOpen(prev, event, isTouch));
 
-  // Outside-tap / Escape dismiss — only wired up while actually open, same
-  // "attach only when needed" convention as AddModal.tsx's Escape listener.
-  useEffect(() => {
+  // Listen as soon as the tooltip appears so an immediate Escape is handled.
+  useLayoutEffect(() => {
     if (!open) return;
     const onPointerDown = (e: PointerEvent) => {
       if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
