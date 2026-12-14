@@ -12,6 +12,7 @@ export const DEFAULT_AGENT_DAILY_PICKS = 20;
 const MIN_AGENT_DAILY_PICKS = 1;
 const MAX_AGENT_DAILY_PICKS = 20;
 const RANK_MAX_TOKENS = 400;
+const RANK_BACKFILL_MAX_TOKENS = 650;
 
 // Hard rules the model is asked for AND that post-parse enforcement below
 // re-checks — never trust the model to count. MAX_PICKS_PER_SOURCE keeps one
@@ -76,12 +77,20 @@ function buildRankSystemPrompt(
   pickCount: number,
   maxItems: number,
   topicVocabulary: readonly string[],
+  backfill = false,
 ): string {
   const vocab = topicVocabulary.length > 0 ? topicVocabulary : ["other"];
-  return `You rank news for a personal feed. A downstream selection step will pick the final ` +
-    `${pickCount} items, applying variety rules you can't see — so return a RANKED list of up ` +
-    `to ${maxItems} good items, best first, not just your top ${pickCount}. HARD RULES: ` +
-    `(a) at most ${MAX_PICKS_PER_SOURCE} items per source; ` +
+  const task = backfill
+    ? `Fill up to ${pickCount} open slots in a personal news feed. Return up to ${maxItems} ` +
+      `remaining candidates, best first, that independently merit inclusion given the user's interests. ` +
+      `Keep the same relevance and substance bar and skip stories already selected. ` +
+      `Return [] if none qualify. HARD RULES: ` +
+      `(a) candidates may share a source; the downstream selector handles source diversity; `
+    : `You rank news for a personal feed. A downstream selection step will pick the final ` +
+      `${pickCount} items, applying variety rules you can't see — so return a RANKED list of up ` +
+      `to ${maxItems} good items, best first, not just your top ${pickCount}. HARD RULES: ` +
+      `(a) at most ${MAX_PICKS_PER_SOURCE} items per source; `;
+  return task +
     `(b) cover at least ${MIN_TOPIC_DIVERSITY} distinct topic areas from the interest list when the pool allows; ` +
     `(c) prefer substantive reporting over link-posts and speculation; ` +
     `(d) never rank two items covering the same story/event highly — pick the most substantive one and omit the rest; ` +
@@ -366,22 +375,21 @@ export interface SelectionComposition {
 //   3. GENERAL FILL — whatever's left of the ranked list, in order, with a
 //      bounded preferred-domain tie-break (see below).
 //
-// MAX_PICKS_PER_SOURCE and STORY_SIMILARITY_THRESHOLD (recentTitles seeded
-// the same way as dedupStories) are enforced THROUGHOUT via one shared
-// `tryAdd` check, not as a separate backfill pass — safe because the ranked
-// list here is already over-provisioned (up to 2x pickCount), so simply
-// continuing past a rejected candidate reaches enough real alternatives
-// without needing dedupStories'/enforceRankingDiversity's explicit
-// two-pass backfill shape.
+// Backfill preserves the first selection. The usual source cap applies to
+// additional candidates first, then each round allows one more approved
+// story per source. The same story check applies in every round.
 export function selectPicks(
   rankedItems: RankedItem[],
   pool: Candidate[],
   config: CurationSelectionConfig,
   pickCount: number,
   recentTitles: string[] = [],
+  options: { supplemental?: RankedItem[]; log?: boolean } = {},
 ): SelectionComposition {
   const byId = new Map(pool.map((c) => [c.id, c]));
-  const topicById = new Map(rankedItems.map((item) => [item.id, item.topic]));
+  const topicById = new Map(
+    [...rankedItems, ...(options.supplemental ?? [])].map((item) => [item.id, item.topic]),
+  );
 
   const perSourceCount = new Map<string, number>();
   const keptTitles: string[] = [...recentTitles];
@@ -391,12 +399,12 @@ export function selectPicks(
   const isDuplicateOfKept = (title: string): boolean =>
     keptTitles.some((t) => titleSimilarity(t, title) >= STORY_SIMILARITY_THRESHOLD);
 
-  function tryAdd(id: string): boolean {
+  function tryAdd(id: string, sourceLimit = MAX_PICKS_PER_SOURCE): boolean {
     if (picks.length >= pickCount || picked.has(id)) return false;
     const candidate = byId.get(id);
     if (!candidate) return false;
     const count = perSourceCount.get(candidate.sourceId) ?? 0;
-    if (count >= MAX_PICKS_PER_SOURCE) return false;
+    if (count >= sourceLimit) return false;
     if (isDuplicateOfKept(candidate.title)) return false;
 
     perSourceCount.set(candidate.sourceId, count + 1);
@@ -406,58 +414,56 @@ export function selectPicks(
     return true;
   }
 
-  // 1. PRIORITY SOURCES — absent from the ranked list, or rejected by a
-  // throughout-constraint (cap/dedup), both count as "unfilled, no
-  // forcing" per Task 33 §6.1; the log line doesn't distinguish why, since
-  // from the caller's perspective the outcome is the same either way.
   const priorityFilled: Record<string, boolean> = {};
-  for (const sourceId of config.prioritySources) {
-    const candidateItem = rankedItems.find((item) => byId.get(item.id)?.sourceId === sourceId);
-    const ok = candidateItem ? tryAdd(candidateItem.id) : false;
-    priorityFilled[sourceId] = ok;
-    if (!ok) {
-      console.log(JSON.stringify({ event: "rank_priority_unfilled", sourceId }));
-    }
-  }
-
-  // 2. TOPIC QUOTAS
   const quotaFilled: Record<string, number> = {};
-  for (const [topic, wanted] of Object.entries(config.topicQuotas)) {
-    let got = 0;
-    for (const item of rankedItems) {
-      if (got >= wanted) break;
-      if (item.topic !== topic) continue;
-      if (tryAdd(item.id)) got += 1;
-    }
-    quotaFilled[topic] = got;
-    if (got < wanted) {
-      console.log(JSON.stringify({ event: "rank_quota_unfilled", topic, wanted, got }));
-    }
-  }
-
-  // 3. GENERAL FILL — a bounded preferred-domain tie-break: a single
-  // forward pass that lets a preferred candidate move up at most ONE rank
-  // position past an immediately-preceding non-preferred one. This is a
-  // genuine tie-break (never reorders across more than an adjacent pair),
-  // not a full re-sort by preference — per Task 33 §5, the whitelist is
-  // advisory and must never let a preferred domain jump a large rank gap.
-  const remaining = rankedItems.filter((item) => !picked.has(item.id));
   const isPreferred = (item: RankedItem): boolean => {
     const candidate = byId.get(item.id);
     if (!candidate) return false;
     const host = hostname(candidate.url);
     return host !== null && domainMatchesAny(host, config.preferredDomains);
   };
-  for (let i = 0; i < remaining.length - 1; i++) {
-    if (!isPreferred(remaining[i]) && isPreferred(remaining[i + 1])) {
-      const tmp = remaining[i];
+
+  function fill(items: RankedItem[]) {
+    for (const sourceId of config.prioritySources) {
+      if (priorityFilled[sourceId]) continue;
+      const candidate = items.find((item) => byId.get(item.id)?.sourceId === sourceId);
+      priorityFilled[sourceId] = candidate ? tryAdd(candidate.id) : false;
+    }
+    for (const [topic, wanted] of Object.entries(config.topicQuotas)) {
+      let got = quotaFilled[topic] ?? 0;
+      for (const item of items) {
+        if (got >= wanted) break;
+        if (item.topic === topic && tryAdd(item.id)) got++;
+      }
+      quotaFilled[topic] = got;
+    }
+
+    // A preferred domain can advance by only one adjacent position.
+    const remaining = items.filter((item) => !picked.has(item.id));
+    for (let i = 0; i < remaining.length - 1; i++) {
+      const item = remaining[i];
+      if (isPreferred(item) || !isPreferred(remaining[i + 1])) continue;
       remaining[i] = remaining[i + 1];
-      remaining[i + 1] = tmp;
+      remaining[i + 1] = item;
+    }
+    for (const item of remaining) {
+      if (picks.length >= pickCount) break;
+      tryAdd(item.id);
     }
   }
-  for (const item of remaining) {
-    if (picks.length >= pickCount) break;
-    tryAdd(item.id);
+
+  fill(rankedItems);
+  if (options.supplemental) {
+    fill(options.supplemental);
+    const approved = [...rankedItems, ...options.supplemental];
+    for (let cap = MAX_PICKS_PER_SOURCE + 1; picks.length < pickCount && cap <= pickCount; cap++) {
+      const before = picks.length;
+      for (const item of approved) {
+        if (picks.length >= pickCount) break;
+        tryAdd(item.id, cap);
+      }
+      if (picks.length === before) break;
+    }
   }
 
   const finalPicks = picks.slice(0, pickCount);
@@ -478,20 +484,26 @@ export function selectPicks(
     quotaFilled,
     priorityFilled,
   };
-  console.log(JSON.stringify({ event: "rank_selection", ...composition }));
+  if (options.log !== false) logRankingSelection(composition, config);
   return composition;
 }
 
-// One cheap LLM call to rank candidates for the owner's interests (pickCount
-// from env.AGENT_DAILY_PICKS, see parseAgentDailyPicks). Never fails the
-// run: a request error or two unparseable responses in a row both fall back
-// to fallbackPicks(). A successful parse returns a labeled, over-length
-// list (Task 33 §4) which selectPicks() turns into exactly pickCount final
-// picks via priority sources -> topic quotas -> general fill (Task 33 §6);
-// the fallback path skips quotas entirely and goes through the older
-// enforceRankingDiversity/dedupStories pair instead (see their doc comments
-// above). Does NOT consume the daily summarization budget — that's spent
-// per-article in the pipeline, not here.
+function logRankingSelection(composition: SelectionComposition, config: CurationSelectionConfig) {
+  for (const [sourceId, filled] of Object.entries(composition.priorityFilled)) {
+    if (!filled) console.log(JSON.stringify({ event: "rank_priority_unfilled", sourceId }));
+  }
+  for (const [topic, wanted] of Object.entries(config.topicQuotas)) {
+    const got = composition.quotaFilled[topic];
+    if (got < wanted) {
+      console.log(JSON.stringify({ event: "rank_quota_unfilled", topic, wanted, got }));
+    }
+  }
+  console.log(JSON.stringify({ event: "rank_selection", ...composition }));
+}
+
+// When a valid ranking underfills the feed, ask once about the remaining
+// candidates. A failed backfill can still use the original approved list.
+// The recency fallback is reserved for failure of both primary attempts.
 export async function rankCandidates(
   env: Env,
   interests: string,
@@ -505,37 +517,79 @@ export async function rankCandidates(
   const recentTitles = await loadRankingRecentTitles(env.DB, now);
   const model = resolveChatModel(env.RANK_MODEL?.trim() || env.SUMMARY_MODEL);
   const prompts = buildRankPrompts(interests, candidates, sources, pickCount);
-  const validIds = new Set(candidates.map((c) => c.id));
-
-  for (let attempt = 0; attempt < 2; attempt++) {
+  async function requestRanking(
+    prompt: Pick<RankPrompts, "system" | "user" | "maxItems">,
+    pool: Candidate[],
+    maxTokens: number,
+    metadata: Record<string, string | number>,
+  ): Promise<RankedItem[] | null> {
     try {
       const response = await withTimeout(
-        requestGatewayText(env, "ranking", model, prompts.system, prompts.user, RANK_MAX_TOKENS, {
-          attempt: attempt + 1,
-        }),
+        requestGatewayText(env, "ranking", model, prompt.system, prompt.user, maxTokens, metadata),
         SUMMARIZE_CALL_TIMEOUT_MS,
         "ranking timed out",
       );
-      if (!response.usable || response.truncated) continue;
-      const items = parseRankedItems(
+      if (!response.usable || response.truncated) return null;
+      return parseRankedItems(
         response.text,
-        validIds,
+        new Set(pool.map(({ id }) => id)),
         prompts.topicVocabulary,
-        prompts.maxItems,
+        prompt.maxItems,
       );
-      if (items) {
-        const composition = selectPicks(
-          items,
-          candidates,
-          prompts.selectionConfig,
-          pickCount,
-          recentTitles,
-        );
-        return composition.picks;
-      }
     } catch {
-      // Provider/network error — retry once, then fall back below.
+      return null;
     }
+  }
+
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const ranked = await requestRanking(prompts, candidates, RANK_MAX_TOKENS, { attempt });
+    if (!ranked) continue;
+
+    const config = prompts.selectionConfig;
+    const first = selectPicks(ranked, candidates, config, pickCount, recentTitles, { log: false });
+    const missing = pickCount - first.picks.length;
+    if (missing === 0) {
+      logRankingSelection(first, config);
+      return first.picks;
+    }
+
+    const pickedIds = new Set(first.picks);
+    const rankedIds = new Set(ranked.map(({ id }) => id));
+    const selectedTitles = candidates.filter(({ id }) => pickedIds.has(id)).map(({ title }) =>
+      title
+    );
+    const keptTitles = recentTitles.concat(selectedTitles);
+    const remaining = candidates.filter(({ id, title }) =>
+      !rankedIds.has(id) &&
+      !keptTitles.some((kept) => titleSimilarity(kept, title) >= STORY_SIMILARITY_THRESHOLD)
+    );
+    const maxItems = maxRankedItems(missing);
+    const supplemental = remaining.length > 0
+      ? await requestRanking(
+        {
+          system: buildRankSystemPrompt(missing, maxItems, prompts.topicVocabulary, true),
+          user: `Already selected story titles: ${JSON.stringify(selectedTitles)}\n\n` +
+            buildRankUserMessage(interests, remaining),
+          maxItems,
+        },
+        remaining,
+        RANK_BACKFILL_MAX_TOKENS,
+        { attempt: 1, phase: "backfill" },
+      )
+      : null;
+    const final = selectPicks(ranked, candidates, config, pickCount, recentTitles, {
+      supplemental: supplemental ?? [],
+    });
+    console.log(JSON.stringify({
+      event: "rank_backfill",
+      target: pickCount,
+      initial_picks: first.picks.length,
+      primary_ranked: ranked.length,
+      remaining_candidates: remaining.length,
+      supplemental_ranked: supplemental?.length ?? 0,
+      final_picks: final.picks.length,
+    }));
+    return final.picks;
   }
 
   return dedupStories(fallbackPicks(candidates, pickCount), candidates, pickCount, recentTitles);

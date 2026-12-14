@@ -380,6 +380,76 @@ Deno.test("rankCandidates: a valid labeled JSON array is parsed and selected via
   }
 });
 
+Deno.test("rankCandidates: a short selection adds approved stories, using distinct sources before widening the cap", async () => {
+  const firstTitle = "Example PowerPC emulator release";
+  const candidates = [
+    makeCandidate({ id: "hn-1", sourceId: "hn", title: firstTitle }),
+    makeCandidate({ id: "hn-2", sourceId: "hn" }),
+    makeCandidate({ id: "other-1", sourceId: "other" }),
+    makeCandidate({ id: "hn-3", sourceId: "hn", title: "Mesh networking in remote observatories" }),
+    makeCandidate({ id: "new-source", sourceId: "new-source" }),
+    makeCandidate({ id: "same-story", sourceId: "another", title: firstTitle }),
+    makeCandidate({ id: "unapproved", sourceId: "remaining" }),
+  ];
+  const calls: Array<{ prompt: string; phase?: string | number | boolean }> = [];
+  const env = makeEnv({
+    AGENT_DAILY_PICKS: "5",
+    AI: {
+      run(_model, input, options) {
+        const request = input as { messages: { content: string }[] };
+        calls.push({
+          prompt: request.messages[0].content,
+          phase: options?.gateway?.metadata?.phase,
+        });
+        const ids = calls.length === 1
+          ? ["hn-1", "hn-2", "other-1"]
+          : ["hn-3", "new-source", "same-story", "made-up"];
+        return Promise.resolve({
+          content: [{
+            type: "text",
+            text: JSON.stringify(ids.map((i) => ({ i, topic: "other" }))),
+          }],
+        });
+      },
+    },
+  });
+
+  assertEquals(await rankCandidates(env, "interests", candidates), [
+    "hn-1",
+    "hn-2",
+    "other-1",
+    "new-source",
+    "hn-3",
+  ]);
+  assertEquals(calls.length, 2);
+  assertEquals(calls[1].phase, "backfill");
+  assertEquals(calls[1].prompt.includes("same-story |"), false);
+  assertEquals(calls[1].prompt.includes("hn-1 |"), false);
+  assertEquals(calls[1].prompt.includes("new-source |"), true);
+});
+
+Deno.test("rankCandidates: keeps the approved picks when backfill finds nothing", async () => {
+  let calls = 0;
+  const env = makeEnv({
+    AGENT_DAILY_PICKS: "2",
+    AI: {
+      run() {
+        calls++;
+        return Promise.resolve({
+          content: [{ type: "text", text: calls === 1 ? '[{"i":"a","topic":"other"}]' : "[]" }],
+        });
+      },
+    },
+  });
+  const candidates = [
+    makeCandidate({ id: "a", sourceId: "src-a" }),
+    makeCandidate({ id: "b", sourceId: "src-b" }),
+  ];
+
+  assertEquals(await rankCandidates(env, "interests", candidates), ["a"]);
+  assertEquals(calls, 2);
+});
+
 Deno.test("rankCandidates: fenced JSON is unwrapped", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (() =>
