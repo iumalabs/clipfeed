@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.5.1](https://github.com/iumalabs/clipfeed/compare/v1.5.0...v1.5.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **deploy:** disable production Worker preview URLs ([2d9e346](https://github.com/iumalabs/clipfeed/commit/2d9e346f833ccdc4a7a8eb8a7474f916b49e06b2))
+* **deploy:** disable production Worker preview URLs ([436ac4c](https://github.com/iumalabs/clipfeed/commit/436ac4ca7a2519ae12ddc1f93cfa0232e034f2d4))
+
 ## [1.5.0](https://github.com/iumalabs/clipfeed/compare/v1.4.0...v1.5.0) (2026-12-14)
 
 
