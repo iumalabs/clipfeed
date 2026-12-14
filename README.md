@@ -1281,40 +1281,21 @@ being a bit more aggressive is safer.
 
 ### Ranking: diversity-aware, not just "newest/most relevant"
 
-The one ranking LLM call is asked to respect four hard rules, restated below every candidate list
-(see `buildRankSystemPrompt` in `ranking.ts`): at most 2 picks per source, cover at least 3 distinct
-topic areas from your `INTEREST_TOPICS` when the pool allows it, prefer substantive reporting over
-link-posts and speculation, and never pick two items covering the same story/event even from
-different sources. The per-source cap is never just trusted to the model's own counting —
-`enforceRankingDiversity` re-checks the model's response afterward and, if a source shows up more
-than twice, drops the excess and backfills those freed slots from the next candidates of _other_
-sources in the pool (newest-first), logging a `rank_diversity_fixup` line whenever this actually
-triggers. If the pool doesn't have enough distinct-source candidates to fill every freed slot, the
-agent just saves fewer than `AGENT_DAILY_PICKS` that day rather than violating the cap to force a
-full count. The topic-diversity rule (b) is prompt-only — there's no per-candidate topic label to
-mechanically re-check it against, so it depends on the model actually reasoning about your interest
-list, same as picking "best" already does. The total-failure fallback path (LLM error or two
-unparseable responses in a row) doesn't apply the per-source cap — it favors breadth first
-(one-per-source, oldest-source-exhausted-first) and only repeats a source once every other source is
-already represented, which naturally covers at least `min(3, distinct source count)` sources
-whenever `AGENT_DAILY_PICKS >= 3`.
+The primary ranking call asks the model for diverse, substantive stories across the owner's
+interests. The selector applies priority sources and topic quotas, then fills from the ranked list
+with up to two picks per source. When this leaves open slots, the agent can make one more ranking
+request for candidates absent from the first ranked list. The selector uses the usual limit first,
+then allows one extra approved story per source at a time. It stops at the target or when there are
+no eligible stories left.
 
-**Story-level dedup (never trust the model to have caught this either):** a live incident had two
-picks cover the exact same story (a Kimi/Moonshot model release) from two outlets under two
-different URLs — the URL-based dedupe elsewhere in the pipeline never saw a collision, since the
-URLs genuinely differ. `dedupStories` in `ranking.ts` re-checks the model's (already
-diversity-enforced) picks pairwise using the shared `titleSimilarity` function
-(`title-similarity.ts` — consolidated there so the pre-scrape pool dedup above and this post-pick
-backstop can never silently drift apart on what counts as "the same story"): titles are normalized
-(lowercased, punctuation stripped, common English/Russian stopwords removed) into token sets, then
-compared by plain Jaccard similarity (intersection over union); a pair scoring `>= 0.5` is treated
-as the same story, and the lower-ranked one is dropped and backfilled from the next pool candidate
-of a different story (still respecting the per-source cap above) — logging
-`rank_story_dedup {kept, dropped}` when it triggers. The same check also runs against every article
-**title saved in the last 48 hours** (`findRecentTitles` in `db.ts`), so the agent won't re-pick
-yesterday's story just because a different outlet covered it today. This applies uniformly whether
-the LLM call succeeded or fell all the way back to `fallbackPicks` — a same-story duplicate can't
-slip through either path.
+If both primary attempts fail, the existing recency fallback prioritizes one article from each
+source before taking more from the same source.
+
+**Story-level dedup.** Both model-based selection and the recency fallback compare titles using the
+shared `titleSimilarity` function. It normalizes titles into token sets, and a Jaccard similarity of
+at least `0.5` counts as a duplicate. Each candidate is checked against the titles already selected
+in the current run and the article titles saved in the last 48 hours (`findRecentTitles` in
+`db.ts`). The checks also apply when the selector increases the source cap.
 
 ### Curated variety (topic quotas, priority sources, blocklist, auto-learned blocks)
 
@@ -1397,34 +1378,21 @@ effect is in general fill: a bounded tie-break that lets a preferred candidate m
 position** past an immediately-preceding non-preferred candidate — a genuine tie-break, not a
 re-sort, so it can never jump a large rank gap.
 
-**Ranking returns a labeled, over-length list — selection happens in code, never trusted to the
-model.** The one ranking LLM call now asks for up to `min(2 × AGENT_DAILY_PICKS, 24)` items, best
-first, each shaped `{"i": "<candidate id>", "topic": "<one of topicVocabulary>"}` — more than will
-actually be picked, so the selection step below has real alternatives to draw from without a second
-LLM call. Parsed defensively as before (fence-strip, shape validation, invalid/duplicate ids
-dropped, an unrecognized topic label falls back to `"other"`); a parse failure keeps the existing
-fallback (newest, one per distinct source) and **skips quotas/priority sources entirely** for that
-run — with no labeled data to work from, guessing topics would be worse than just falling back.
+**Ranking returns labeled candidates for selection in code.** The primary request asks for up to
+`min(2 × AGENT_DAILY_PICKS, 24)` items, best first, with a candidate id and a topic. The parser
+drops invalid and duplicate ids and uses `other` for unknown topics.
 
-From that labeled list, `selectPicks` in `ranking.ts` picks exactly `AGENT_DAILY_PICKS`, **in this
-order** (documented in the function itself, matching the spec this feature shipped against):
+`selectPicks` takes up to `AGENT_DAILY_PICKS` articles in three passes.
 
-1. **Priority sources** — each configured id's highest-ranked candidate, if the model ranked one at
-   all.
-2. **Topic quotas** — best-first from candidates labeled that topic, skipping anything already
-   selected.
-3. **General fill** — whatever's left of the ranked list, in order, with the bounded
-   preferred-domain tie-break above.
+1. Fill priority-source slots from the highest-ranked eligible candidates for those sources.
+2. Fill topic quotas from candidates labeled with each topic.
+3. Fill remaining slots from the ranked list, with the preferred-domain tie-break described above.
 
-The existing hard constraints apply **throughout**, not as a separate pass afterward: the max-2-per-
-source cap and the 48h story-dedup window (same `titleSimilarity` check as the post-pick dedup
-described above) are enforced inline at every step via one shared "try to add this candidate" check
-— a quota or priority pick that would bust the cap or duplicate an already-selected story is skipped
-in favor of the next matching candidate, exactly like the pre-existing `enforceRankingDiversity`/
-`dedupStories` backfill behavior. Every run logs the full composition —
-`rank_selection {picks, byTopic, bySource, quotaFilled, priorityFilled}` — plus
-`rank_priority_unfilled {sourceId}` / `rank_quota_unfilled {topic, wanted, got}` whenever either
-degrades silently rather than forcing a bad pick.
+These passes cap each source at two articles and skip duplicate stories, including titles already
+seen in the past 48 hours. When there are still open slots, the same passes consider additional
+model-approved candidates. A final pass increases the source cap one article at a time, using only
+approved candidates and keeping the existing story checks. The `rank_backfill` log records how many
+candidates the model ranked and how many picks were added.
 
 **Auto-learned blocks — KV only, structurally separate from the manual/git-committed policy above
 (`autoblock.ts`).** Automation writes _only_ `autostat:<domain>`/`autoblock:<domain>` KV keys;
