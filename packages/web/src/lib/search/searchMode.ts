@@ -1,6 +1,6 @@
 // Keyword = today's title/summary LIKE search (default, GET /api/articles?q=);
 // semantic = "ask your feed" over stored embeddings (GET /api/search) — see
-// README "Semantic dedup & search". Same localStorage-persisted-choice
+// docs/semantic-search.md "Semantic dedup & search". Same localStorage-persisted-choice
 // pattern as theme.ts.
 export type SearchMode = "keyword" | "semantic";
 

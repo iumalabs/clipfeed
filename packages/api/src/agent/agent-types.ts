@@ -4,7 +4,7 @@
 
 export type SourceType = "rss" | "hackernews";
 
-// Mirrors packages/api/sources.json exactly — see README for the
+// Mirrors packages/api/sources.json exactly — see docs/scraping-agent.md for the
 // owner-editable config shape.
 export interface SourceConfig {
   id: string;

@@ -4,7 +4,7 @@ import { withTimeout } from "../pipeline/summarize.ts";
 
 // Semantic dedup (agent-pool.ts) + semantic search (GET /api/search) share
 // one embedding: ONE Workers AI multilingual embedding model, ONE
-// Vectorize index. See README "Semantic dedup & search" for the model
+// Vectorize index. See docs/semantic-search.md "Semantic dedup & search" for the model
 // choice write-up and the live-measured threshold this task derived it
 // against.
 
@@ -47,10 +47,10 @@ export interface EmbeddingTextInput {
 // including ru/en), so this still keeps every article in ONE shared
 // embedding space regardless of lang_original, same invariant as before —
 // just anchored on RU instead of EN. Caveat: SEMANTIC_DEDUP_THRESHOLD
-// (0.82, see README) was originally tuned against EN embeddings; RU
+// (0.82, see docs/semantic-search.md) was originally tuned against EN embeddings; RU
 // embeddings may cluster at a slightly different similarity scale, so this
 // is worth re-tuning against live data if dedup/search quality looks off
-// (see README "Semantic dedup & search"). title_ru first (highest signal
+// (see docs/semantic-search.md "Semantic dedup & search"). title_ru first (highest signal
 // density, shortest), then tldr_ru, then every bullet — order roughly
 // follows decreasing information density per character, though cosine
 // similarity on a mean-pooled embedding is not order-sensitive in practice.
@@ -173,7 +173,7 @@ function toVectorizeMetadata(meta: ArticleEmbeddingMetadata): Record<string, str
 // upsert/delete below are no-ops when `vectors` is undefined, AND swallow
 // any error the call itself throws — both are write-side, best-effort
 // operations with no meaningful fallback for a caller to run instead (see
-// README): a fork that hasn't run `deno task setup` yet, or `wrangler dev`
+// docs/semantic-search.md): a fork that hasn't run `deno task setup` yet, or `wrangler dev`
 // (which has no local Vectorize emulation at all — `env.VECTORS` there is a
 // live but non-functional proxy that throws "needs to be run remotely" on
 // every method call, not simply undefined) must never crash on these calls.

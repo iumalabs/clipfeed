@@ -73,7 +73,7 @@ async function buildAndSendDigest(
 // URL, never a title — the real title is only known once the pipeline
 // fetches and extracts the page, which happens asynchronously in the queue
 // consumer (or its inline fallback), never synchronously inside this
-// webhook handler (see README "Queue-based pipeline execution" for why that
+// webhook handler (see docs/architecture.md "Queue-based pipeline execution" for why that
 // split exists — a 30s waitUntil cap). Running the check here would mean
 // fetching the article twice (once just to get a title to compare, once
 // again in the real pipeline), which isn't worth it for one save path when

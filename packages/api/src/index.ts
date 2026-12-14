@@ -1074,8 +1074,7 @@ app.post("/api/admin/tags/normalize", async (c) => {
 // budget even with a Workers AI call per row.
 const EMBEDDINGS_BACKFILL_BATCH_SIZE = 20;
 
-// Idempotent, synchronous-paginated backfill (Task 27, README "Semantic
-// dedup & search") — embeds every 'ready' article with no embedding yet,
+// Idempotent, synchronous-paginated backfill (Task 27, docs/semantic-search.md) — embeds every 'ready' article with no embedding yet,
 // one batch of EMBEDDINGS_BACKFILL_BATCH_SIZE per call. The caller (owner
 // tooling, or a future SPA button) repeats this call until `remaining` is
 // 0; same pattern as the other one-shot admin backfills in this file, no

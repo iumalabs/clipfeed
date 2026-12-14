@@ -242,7 +242,7 @@ declare global {
     TELEGRAM_BOT_TOKEN?: string;
     TELEGRAM_WEBHOOK_SECRET?: string;
     TELEGRAM_OWNER_CHAT_ID?: string;
-    // Drip publishing (see telegram-publish.ts, README "Telegram bot"):
+    // Drip publishing (see telegram-publish.ts, docs/telegram.md "Telegram bot"):
     // replaces the old wall-of-text morning digest with one standalone
     // post per tick (cron cadence set in wrangler.toml [triggers]).
     // TELEGRAM_CHANNEL_ID (default "") — when set, posts go
@@ -286,7 +286,7 @@ declare global {
     // here (unlike PUBLIC_BASE_URL) so the many existing test files' Env
     // literals don't all need updating just to add an unused field.
     REPO_URL?: string;
-    // Daily scraping agent (see agent.ts, README "Daily scraping agent").
+    // Daily scraping agent (see agent.ts, docs/scraping-agent.md "Daily scraping agent").
     // INTEREST_TOPICS steers the ranking call's taste — owner-editable
     // free text, no particular format required.
     INTEREST_TOPICS: string;
@@ -325,7 +325,7 @@ declare global {
     // pre-Queues ctx.waitUntil() behavior instead of crashing; see
     // queue.ts's enqueueArticleJob.
     JOBS?: Queue<QueueMessage>;
-    // Faithfulness check (see faithfulness.ts, README "Faithfulness
+    // Faithfulness check (see faithfulness.ts, docs/architecture.md "Faithfulness
     // check"): a separate judge pass that verifies a summary against its
     // source after it validates but before the article is marked 'ready'.
     // All three optional, parsed defensively — [vars] always sets them in
@@ -351,7 +351,7 @@ declare global {
     FAITHFULNESS_CHECK?: string;
     FAITHFULNESS_ENFORCE?: string;
     FAITHFULNESS_JUDGE_MODEL?: string;
-    // Embeddings (see embeddings.ts, README "Semantic dedup & search"):
+    // Embeddings (see embeddings.ts, docs/semantic-search.md "Semantic dedup & search"):
     // optional so a fork that hasn't run `deno task setup` yet (no
     // Vectorize index provisioned, no [[vectorize]] binding in
     // wrangler.toml) degrades gracefully — semantic dedup skips its layer
@@ -360,7 +360,7 @@ declare global {
     // `env.VECTORS` before touching it; never a hard dependency.
     VECTORS?: VectorizeIndex;
     // Workers AI multilingual embedding model — @cf/baai/bge-m3 (1024
-    // dims, cosine metric, 100+ languages including ru/en — see README for
+    // dims, cosine metric, 100+ languages including ru/en — see docs/semantic-search.md for
     // why this one). [vars] string, optional/parsed defensively (like
     // FAITHFULNESS_JUDGE_MODEL above — see embeddings.ts's
     // resolveEmbeddingModel) so a fork can swap models without a redeploy
@@ -374,7 +374,7 @@ declare global {
     // and the cosine-similarity floor above which two candidates are
     // treated as the same story. [vars] strings, parsed defensively — see
     // agent-pool.ts's parseSemanticDedupConfig. Defaults: 40 candidates,
-    // 0.82 threshold (empirically derived — see README).
+    // 0.82 threshold (empirically derived — see docs/semantic-search.md).
     SEMANTIC_DEDUP_MAX_CANDIDATES?: string;
     SEMANTIC_DEDUP_THRESHOLD?: string;
     // Semantic search (GET /api/search, /api/admin/search) is PUBLIC and
@@ -386,10 +386,11 @@ declare global {
     // absolute similarity — with a narrow/off-topic query and a small
     // corpus, that means "least far" noise instead of an honest empty
     // result. SEARCH_MIN_SCORE (default 0.5, bge-m3 cosine) filters those
-    // out before D1 hydration; see search.ts's searchArticles and README
-    // for the live-tuned derivation. [vars] string, parsed defensively.
+    // out before D1 hydration; see search.ts's searchArticles and
+    // docs/semantic-search.md for the live-tuned derivation. [vars] string, parsed defensively.
     SEARCH_MIN_SCORE?: string;
-    // Curated variety (Task 33, README "Curated variety"): topic quotas,
+    // Curated variety (Task 33, docs/scraping-agent.md "Curated
+    // variety"): topic quotas,
     // priority sources and the manual blocklist live in committed JSON
     // files (curation.json/blocklist.json, sibling to sources.json) — no
     // env vars needed for those. These two vars tune ONLY the KV-based
@@ -401,8 +402,8 @@ declare global {
     // 60 days) rather than throwing.
     AUTOBLOCK_THRESHOLD?: string;
     AUTOBLOCK_TTL_DAYS?: string;
-    // Article preview images (Task 35 Part C, see images.ts, README
-    // "Article images"): optional so a fork that hasn't run
+    // Article preview images (Task 35 Part C, see images.ts,
+    // docs/architecture.md "Article images"): optional so a fork that hasn't run
     // `deno task setup` yet (no R2 bucket provisioned, no [[r2_buckets]]
     // binding in wrangler.toml) degrades gracefully — the image stage
     // simply skips (logs, no image stored), same "auxiliary, never blocks"
@@ -412,8 +413,8 @@ declare global {
     // the binding IS configured — set to "false" to opt out entirely.
     IMAGES?: R2Bucket;
     IMAGES_ENABLED?: string;
-    // robots.txt compliance (Task 48, README "robots.txt & bot
-    // transparency", see pipeline/robots.ts): gates every server-side
+    // robots.txt compliance (Task 48, docs/architecture.md
+    // "robots.txt & bot transparency", see pipeline/robots.ts): gates every server-side
     // article/image fetch (agent candidates dropped before ranking, manual/
     // Telegram URL adds rejected with a 409 unless overridden) on the
     // target host's own robots.txt, cached in KV for 24h. Never affects the

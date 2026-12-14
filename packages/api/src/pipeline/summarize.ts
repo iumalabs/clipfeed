@@ -170,7 +170,7 @@ export function parseMinExtractedChars(raw: string | undefined): number {
 // A very short target still needs a paragraph that reads as a real
 // paragraph, not a stub — this floor can end up above the "aim for" band's
 // low end at the smallest allowed targets (see deriveSummarySpec's doc
-// comment and this task's README note); accepted, since the alternative is
+// comment and the docs/architecture.md note); accepted, since the alternative is
 // a technically-on-target but useless one-sentence "paragraph".
 const PARAGRAPH_FLOOR_CHARS: Record<ProfileKind, number> = { strict: 250, relaxed: 120 };
 const RELAXED_TLDR_RATIO = 0.75;
@@ -191,7 +191,7 @@ const RELAXED_EFFECTIVE_TARGET_RATIO = 0.7;
 // headroom on a different side. Live evidence: at the default target,
 // STRICT's ceiling before this widening was 672 chars, but real Claude output
 // hit 709-716 chars with the sizing block in the prompt (see summarize_test.ts
-// and this task's README note) — a genuine overshoot the +40% ceiling didn't
+// and the docs/architecture.md note) — a genuine overshoot the +40% ceiling didn't
 // cover. RELAXED (Llama) undershoots instead; its ceiling was never the
 // problem, so it keeps the original +40%.
 const PARAGRAPH_LOW_WIDENING_FACTOR: Record<ProfileKind, number> = {
@@ -253,7 +253,7 @@ function paragraphCountRange(targetTotalChars: number): [number, number] {
 //   )
 //
 // At the four SUMMARY_BODY_TARGET_CHARS values this repo documents (see
-// README): 400 -> 1954, 800 -> 2266, 1200 -> 2579, 2000 -> 3204 — all well
+// docs/architecture.md): 400 -> 1954, 800 -> 2266, 1200 -> 2579, 2000 -> 3204 — all well
 // below MAX_MAX_TOKENS (5000) and comfortably below the 8000 hard cap Part
 // B's truncation-retry can raise max_tokens to (see raisedMaxTokens below).
 // Sanity check against the OLD RU+EN formula: at the 800 default, the old
