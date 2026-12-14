@@ -2,6 +2,7 @@ import "./env.d.ts";
 import { fakeGatewayAi } from "./testing/fake_gateway.ts";
 import { CLEF_FLASH_JUDGE_MODEL } from "./pipeline/faithfulness.ts";
 import { assertEquals } from "@std/assert";
+import { DatabaseSync } from "node:sqlite";
 import { app } from "./index.ts";
 import { FakeD1 } from "./testing/fake_d1.ts";
 import { insertPendingArticle, markArticleFailed } from "./articles/db.ts";
@@ -85,11 +86,11 @@ async function exportJwk(publicKey: CryptoKey, kid: string): Promise<Record<stri
   return { ...jwk, kid, alg: "RS256", use: "sig" };
 }
 
-async function signJwt(privateKey: CryptoKey, kid: string): Promise<string> {
+async function signJwt(privateKey: CryptoKey, kid: string, sub = "owner-1"): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const header = { alg: "RS256", typ: "JWT", kid };
   const payload = {
-    sub: "owner-1",
+    sub,
     email: "owner@example.com",
     aud: [AUD],
     iss: `https://${TEAM_DOMAIN}`,
@@ -158,14 +159,76 @@ function makeEnv(overrides: Partial<Env> = {}): Env {
 
 async function makeOwnerContext(
   overrides: Partial<Env> = {},
+  sub?: string,
 ): Promise<{ env: Env; authHeaders: Record<string, string> }> {
   const { publicKey, privateKey } = await generateKeyPair();
   const jwk = await exportJwk(publicKey, "kid-1");
   const env = makeEnv({ ACCESS_TEAM_DOMAIN: TEAM_DOMAIN, ACCESS_AUD: AUD, ...overrides });
   await env.CACHE.put(JWKS_CACHE_KEY, JSON.stringify({ keys: [jwk] }));
-  const token = await signJwt(privateKey, "kid-1");
+  const token = await signJwt(privateKey, "kid-1", sub);
   return { env, authHeaders: { "Cf-Access-Jwt-Assertion": token } };
 }
+
+Deno.test("ranking feedback defaults to relevant and stays private to the Access identity", async () => {
+  using db = new DatabaseSync(":memory:");
+  const migrations = new URL("../../../migrations/", import.meta.url);
+  const files = [...Deno.readDirSync(migrations)].map((entry) => entry.name)
+    .filter((name) => name.endsWith(".sql")).sort();
+  for (const name of files) db.exec(Deno.readTextFileSync(new URL(name, migrations)));
+  db.exec(`INSERT INTO articles (id, url, title, added_at, added_via, status)
+           VALUES ('rank-test', 'https://example.com/rank', 'Sample', '2026-12-14', 'agent', 'ready')`);
+  const binding = {
+    prepare(sql: string) {
+      const statement = db.prepare(sql);
+      return {
+        bind: (...args: (string | number | null)[]) => ({
+          first: () => Promise.resolve(statement.get(...args) ?? null),
+        }),
+      };
+    },
+  } as unknown as D1Database;
+  const { env, authHeaders } = await makeOwnerContext({ DB: binding });
+  const other = await makeOwnerContext({ DB: binding }, "owner-2");
+  const path = "/api/admin/articles/rank-test/ranking-feedback";
+  const initial = { relevant: true, topic: null, notes: null };
+  const feedback = { relevant: false, topic: "hardware", notes: "A private note" };
+  const save = (body: unknown, headers = authHeaders, url = path) =>
+    app.request(url, { method: "PUT", headers, body: JSON.stringify(body) }, env);
+
+  assertEquals((await app.request(path, {}, env)).status, 401);
+  assertEquals((await save(feedback, {})).status, 401);
+  const first = await app.request(path, { headers: authHeaders }, env);
+  assertEquals(first.headers.get("Cache-Control"), "private, no-store");
+  assertEquals((await first.json()).feedback, initial);
+  assertEquals((await save({ ...feedback, topic: "private-unsupported-topic" })).status, 400);
+
+  const stored = await save({ ...feedback, notes: " A private note " });
+  assertEquals(stored.status, 200);
+  assertEquals((await stored.json()).feedback, feedback);
+  assertEquals(
+    (await (await app.request(path, { headers: authHeaders }, env)).json()).feedback,
+    feedback,
+  );
+  assertEquals(
+    (await (await app.request(path, { headers: other.authHeaders }, other.env)).json()).feedback,
+    initial,
+  );
+  const publicArticle = await app.request("/api/articles/rank-test", {}, env);
+  assertEquals(publicArticle.status, 200);
+  const publicBody = await publicArticle.json();
+  assertEquals(publicBody.relevant, undefined);
+  assertEquals(publicBody.notes, undefined);
+  assertEquals(publicBody.feedback, undefined);
+  assertEquals(
+    (await save(feedback, authHeaders, "/api/admin/articles/missing/ranking-feedback")).status,
+    404,
+  );
+  assertEquals((await (await save(initial)).json()).feedback, initial);
+  assertEquals(
+    (await (await app.request(path, { headers: authHeaders }, env)).json()).feedback,
+    initial,
+  );
+});
 
 function makeExecutionContext() {
   const pending: Promise<unknown>[] = [];

@@ -4,6 +4,7 @@ import type { Context } from "hono";
 import type {
   ArticleCounts,
   ArticleFacets,
+  ArticleRankingFeedbackResponse,
   DuplicateArticleResponse,
   EmbeddingsBackfillResponse,
   PublishedAtBackfillResponse,
@@ -45,6 +46,11 @@ import {
   updateFaithfulnessOnly,
 } from "./articles/db.ts";
 import { normalizeTitleExact } from "./lib/title-similarity.ts";
+import {
+  getArticleRankingFeedback,
+  parseArticleRankingFeedback,
+  saveArticleRankingFeedback,
+} from "./articles/ranking-feedback.ts";
 import {
   DEAD_LETTER_QUEUE_NAME,
   enqueueArticleJob,
@@ -584,6 +590,38 @@ app.get("/api/admin/articles/:id", async (c) => {
   const article = await getArticleById(c.env.DB, c.req.param("id"));
   if (!article) return c.json({ error: "not found" }, 404);
   return c.json(article);
+});
+
+app.get("/api/admin/articles/:id/ranking-feedback", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  const ownerSub = c.get("accessSub");
+  if (!ownerSub) return c.json({ error: "unauthorized" }, 401);
+
+  const feedback = await getArticleRankingFeedback(c.env.DB, c.req.param("id"), ownerSub);
+  if (!feedback) return c.json({ error: "not found" }, 404);
+  const { topicVocabulary: topics } = loadCurationConfig(
+    SOURCES,
+    parseAgentDailyPicks(c.env.AGENT_DAILY_PICKS),
+  );
+  return c.json({ feedback, topics } satisfies ArticleRankingFeedbackResponse);
+});
+
+app.put("/api/admin/articles/:id/ranking-feedback", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  const ownerSub = c.get("accessSub");
+  if (!ownerSub) return c.json({ error: "unauthorized" }, 401);
+
+  const bodyResult = await readJsonBody(c);
+  if (!bodyResult.ok) return bodyResult.response;
+  const { topicVocabulary: topics } = loadCurationConfig(
+    SOURCES,
+    parseAgentDailyPicks(c.env.AGENT_DAILY_PICKS),
+  );
+  const feedback = parseArticleRankingFeedback(bodyResult.body, topics);
+  if (!feedback) return c.json({ error: "invalid ranking feedback" }, 400);
+  const saved = await saveArticleRankingFeedback(c.env.DB, c.req.param("id"), ownerSub, feedback);
+  if (!saved) return c.json({ error: "not found" }, 404);
+  return c.json({ feedback, topics } satisfies ArticleRankingFeedbackResponse);
 });
 
 app.post("/api/admin/articles", async (c) => {

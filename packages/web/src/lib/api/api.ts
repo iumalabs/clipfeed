@@ -6,6 +6,8 @@ import type {
   ArticleFacets,
   ArticleListItem,
   ArticleListResponse,
+  ArticleRankingFeedback,
+  ArticleRankingFeedbackResponse,
   CreateArticleRequest,
   CreateArticleResponse,
   PatchArticleRequest,
@@ -240,6 +242,23 @@ export function patchArticle(
   return request(`/api/admin/articles/${encodeURIComponent(id)}`, {
     method: "PATCH",
     body: JSON.stringify(patch),
+  });
+}
+
+export function getRankingFeedback(
+  id: string,
+  signal: AbortSignal,
+): Promise<ArticleRankingFeedbackResponse> {
+  return request(`/api/admin/articles/${encodeURIComponent(id)}/ranking-feedback`, { signal });
+}
+
+export function saveRankingFeedback(
+  id: string,
+  feedback: ArticleRankingFeedback,
+): Promise<ArticleRankingFeedbackResponse> {
+  return request(`/api/admin/articles/${encodeURIComponent(id)}/ranking-feedback`, {
+    method: "PUT",
+    body: JSON.stringify(feedback),
   });
 }
 

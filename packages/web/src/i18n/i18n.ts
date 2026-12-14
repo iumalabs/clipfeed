@@ -447,3 +447,67 @@ export function viaLabel(dict: Dictionary, addedVia: AddedVia): string {
   if (addedVia === "telegram") return dict.viaTelegram;
   return dict.viaManual;
 }
+
+interface RankingFeedbackLabels {
+  title: string;
+  notRelevant: string;
+  topic: string;
+  noTopic: string;
+  notes: string;
+  save: string;
+  loading: string;
+  saving: string;
+  saved: string;
+  loadError: string;
+  saveError: string;
+  topics: Record<string, string>;
+}
+
+export const rankingFeedbackLabels: Record<Lang, RankingFeedbackLabels> = {
+  ru: {
+    title: "Оценка для ранжирования",
+    notRelevant: "Не подходит для моей ленты",
+    topic: "Тема",
+    noTopic: "Без темы",
+    notes: "Заметка",
+    save: "Сохранить оценку",
+    loading: "Загружаем оценку…",
+    saving: "Сохраняем…",
+    saved: "Оценка сохранена",
+    loadError: "Не удалось загрузить оценку.",
+    saveError: "Не удалось сохранить оценку. Попробуйте ещё раз.",
+    topics: {
+      ai: "ИИ",
+      hardware: "Железо",
+      linux: "Linux",
+      security: "Безопасность",
+      programming: "Программирование",
+      science: "Наука",
+      business: "Технобизнес",
+      other: "Другое",
+    },
+  },
+  en: {
+    title: "Ranking feedback",
+    notRelevant: "Doesn’t belong in my feed",
+    topic: "Topic",
+    noTopic: "No topic",
+    notes: "Note",
+    save: "Save feedback",
+    loading: "Loading feedback…",
+    saving: "Saving…",
+    saved: "Feedback saved",
+    loadError: "Couldn’t load feedback.",
+    saveError: "Couldn’t save feedback. Try again.",
+    topics: {
+      ai: "AI",
+      hardware: "Hardware",
+      linux: "Linux",
+      security: "Security",
+      programming: "Programming",
+      science: "Science",
+      business: "Tech business",
+      other: "Other",
+    },
+  },
+};
