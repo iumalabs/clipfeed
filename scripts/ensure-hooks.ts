@@ -1,6 +1,6 @@
 // Auto-activates the repo's pre-commit hook (scripts/git-hooks/pre-commit) the
 // first time a contributor runs `deno task dev` or `deno task setup` — see
-// README "Git hooks". Previously activation was a manual opt-in
+// CONTRIBUTING.md "Git hooks". Previously activation was a manual opt-in
 // (`deno task hooks:install`) that nothing else ever prompted for, so anyone
 // who skipped that one line never got the e2e-regression guard the hook
 // exists for (this is what let a flaky-vs-real e2e gap go unnoticed locally
@@ -40,7 +40,7 @@ async function main(): Promise<void> {
       const result = await runGit(["config", "core.hooksPath", HOOKS_PATH]);
       if (result.code === 0) {
         console.log(
-          `✓ Activated git hooks (core.hooksPath -> ${HOOKS_PATH}, see README "Git hooks")`,
+          `✓ Activated git hooks (core.hooksPath -> ${HOOKS_PATH}, see CONTRIBUTING.md "Git hooks")`,
         );
       }
       break;

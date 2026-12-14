@@ -4,7 +4,7 @@ import type { Candidate, SourceConfig } from "./agent-types.ts";
 import { fetchRssCandidates } from "./feed-parser.ts";
 import { fetchHackerNewsCandidates } from "./hackernews.ts";
 
-// The owner-editable source list — see README "Daily scraping agent" for
+// The owner-editable source list — see docs/scraping-agent.md "Daily scraping agent" for
 // the shape and how to add/remove sources in a fork.
 export const SOURCES: SourceConfig[] = sourcesData as SourceConfig[];
 

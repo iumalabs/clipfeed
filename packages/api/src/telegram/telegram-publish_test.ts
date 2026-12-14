@@ -142,7 +142,7 @@ class FakeKV {
 }
 
 // Matches telegram-publish.ts's (private) publishCountKey convention,
-// documented in the README ("Daily post cap") — re-derived here rather than
+// documented in docs/telegram.md ("Daily post cap") — re-derived here rather than
 // imported since the function itself is intentionally not exported.
 function publishCountKey(dateIso: string): string {
   return `published:${dateIso.slice(0, 10)}`;

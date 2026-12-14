@@ -14,7 +14,7 @@ export interface OgArticle {
   // Task 35 Part C: absolute URL to GET /img/:id (never the original
   // source-page image URL directly — see index.ts) when this article has a
   // stored image; undefined/omitted otherwise. Deliberately NOT sendPhoto to
-  // Telegram (see README "Article images") — adding this tag is enough for
+  // Telegram (see docs/architecture.md "Article images") — adding this tag is enough for
   // Telegram's own link-preview crawler to render the ClipFeed card WITH the
   // image automatically, the same mechanism that already renders the
   // title/description above.

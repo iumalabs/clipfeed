@@ -144,7 +144,7 @@ function fetchArticleFacets(
 // single bounded top-K list, already ranked by similarity — see search.ts
 // on the API side) and no tag/source/archived filters, since the endpoint
 // doesn't take any. Scores are dropped here on purpose: this repo's own SPA
-// deliberately never shows them (see README "Semantic dedup & search") —
+// deliberately never shows them (see docs/semantic-search.md "Semantic dedup & search") —
 // ordering alone carries the ranking.
 async function fetchSemanticSearch(isOwner: boolean, query: string): Promise<ArticleListItem[]> {
   if (isOwner) {

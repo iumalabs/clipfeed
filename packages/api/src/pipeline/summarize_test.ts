@@ -941,7 +941,7 @@ Deno.test("deriveSummarySpec: minParagraphChars <= softMaxParagraphChars and the
   }
 });
 
-Deno.test("deriveSummarySpec: STRICT's 250-char paragraph floor binds only at the smallest allowed target (400) — an accepted edge case, see README", () => {
+Deno.test("deriveSummarySpec: STRICT's 250-char paragraph floor binds only at the smallest allowed target (400) — an accepted edge case, see docs/architecture.md", () => {
   const spec400 = deriveSummarySpec(400, "strict");
   assertEquals(spec400.minParagraphChars, 250);
   assertEquals(spec400.paragraphTargetLow, 150);
@@ -984,7 +984,7 @@ Deno.test("deriveSummarySpec: max_tokens is profile-independent (same RU-only fo
   }
 });
 
-Deno.test("deriveSummarySpec: the exact RU-only max_tokens values at the 4 documented targets (400/800/1200/2000, see README/summarize.ts's computeMaxTokens doc comment)", () => {
+Deno.test("deriveSummarySpec: the exact RU-only max_tokens values at the 4 documented targets (400/800/1200/2000, see docs/architecture.md / summarize.ts's computeMaxTokens doc comment)", () => {
   assertEquals(deriveSummarySpec(400, "strict").maxTokens, 1954);
   assertEquals(deriveSummarySpec(800, "strict").maxTokens, 2266);
   assertEquals(deriveSummarySpec(1200, "strict").maxTokens, 2579);

@@ -1099,7 +1099,7 @@ function truncateToByteLength(s: string, maxBytes: number): string {
   return s.slice(0, end);
 }
 
-// Multi-word search semantics (documented in README "Keyword search"):
+// Multi-word search semantics (documented in docs/semantic-search.md "Keyword search"):
 // AND-of-terms — every whitespace-separated term must appear SOMEWHERE
 // across title/summary_ru/summary_en (not necessarily the same field, not
 // necessarily as a phrase). Repeated/leading/trailing whitespace collapses

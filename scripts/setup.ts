@@ -23,7 +23,7 @@ const VECTORIZE_METRIC = "cosine";
 // Vectorize would reject a query that filters on it.
 const VECTORIZE_METADATA_PROPERTY = "added_at";
 // Task 35 Part C: optional article-thumbnail storage (see images.ts,
-// README "Article images") — same "degrades gracefully without it" story
+// docs/architecture.md "Article images") — same "degrades gracefully without it" story
 // as Vectorize above: no IMAGES binding simply means downloadAndStoreImage
 // skips storing, the pipeline proceeds unchanged.
 const R2_BUCKET_NAME = "clipfeed-images";
@@ -248,7 +248,7 @@ async function ensureQueue(name: string, created: string[], reused: string[]): P
   created.push(`Queue "${name}"`);
 }
 
-// Embeddings infrastructure (Task 27, README "Semantic dedup & search") —
+// Embeddings infrastructure (Task 27, docs/semantic-search.md "Semantic dedup & search") —
 // optional in the sense that everything degrades gracefully without it (see
 // embeddings.ts), but this is the one-time provisioning step that turns
 // that degraded mode on. Two calls: the index itself, then a metadata
@@ -300,8 +300,8 @@ async function ensureVectorize(created: string[], reused: string[]): Promise<voi
   }
 }
 
-// Task 35 Part C: article-thumbnail storage (see images.ts, README "Article
-// images") — a create-or-reuse existence check, same pattern as
+// Task 35 Part C: article-thumbnail storage (see images.ts, docs/architecture.md
+// "Article images") — a create-or-reuse existence check, same pattern as
 // ensureQueue/ensureVectorize above, since a bucket name (unlike D1/KV) has
 // no id to patch into wrangler.toml.
 async function ensureR2Bucket(created: string[], reused: string[]): Promise<void> {

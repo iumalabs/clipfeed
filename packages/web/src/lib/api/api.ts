@@ -180,7 +180,7 @@ export function buildSearchUrl(q: string, limit: number, base = "/api/search"): 
   return `${base}?${search}`;
 }
 
-// Semantic search ("ask your feed" — see README "Semantic dedup & search").
+// Semantic search ("ask your feed" — see docs/semantic-search.md "Semantic dedup & search").
 // Public, same redaction as listArticles above (no raw `error`). Unlike
 // listArticles/listAdminArticles, this isn't cursor-paginated — a single
 // bounded top-K list, ranked by similarity (never shown, see the empty

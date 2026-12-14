@@ -36,7 +36,7 @@ const MAX_SEMANTIC_DEDUP_MAX_CANDIDATES = 160; // never exceeds POOL_CAP
 // model/text-shape. 0.86 (this task's starting default) would have MISSED
 // that exact pair; 0.82 gives a small margin below the measured score so
 // it's actually caught, while staying well above where genuinely distinct
-// stories are expected to sit. See README "Semantic dedup & search" for the
+// stories are expected to sit. See docs/semantic-search.md "Semantic dedup & search" for the
 // full write-up and the honest best-effort caveat this one data point implies.
 const DEFAULT_SEMANTIC_DEDUP_THRESHOLD = 0.82;
 
@@ -119,7 +119,7 @@ const THIN_HOST_DENYLIST = new Set([
 // Some sources mark a subscriber-only/paywalled story directly in the
 // title — the cheapest possible signal, no fetch needed to know the article
 // text won't be reachable. LWN prefixes subscriber-only article titles with
-// "[$]" in its RSS feed (see README "Sources"); extend this list if another
+// "[$]" in its RSS feed (see docs/scraping-agent.md "Sources"); extend this list if another
 // source shows a similar convention in practice.
 const PAYWALL_TITLE_MARKERS = ["[$]"];
 
@@ -357,7 +357,7 @@ async function applySemanticDedup(
 // All 4 layers log 'pool_dedup_dropped' and their counts are returned for
 // the caller's run stats (see agent.ts).
 //
-// Honest limitation (see also README "Daily scraping agent" and "Semantic
+// Honest limitation (see also docs/scraping-agent.md "Daily scraping agent" and "Semantic
 // dedup & search"): layers 1-3 are cheap string-only matching; the semantic
 // layer (when Vectorize is configured) catches paraphrased duplicates those
 // miss, but is itself best-effort — a similarity threshold necessarily
