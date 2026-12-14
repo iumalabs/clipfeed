@@ -39,7 +39,7 @@ AGENT_HOUR_UTC = "5"
 # evening instead of once a day. Same empty/invalid-disables convention as
 # AGENT_HOUR_UTC above.
 AGENT_HOUR_UTC_2 = "17"
-# Curated variety (Task 33, README "Curated variety"): topic quotas,
+# Curated variety (Task 33, docs/scraping-agent.md "Curated variety"): topic quotas,
 # priority sources and the manual blocklist live in committed JSON files
 # (packages/api/curation.json, packages/api/blocklist.json) — no vars
 # needed for those. These two tune ONLY the KV-based auto-learned block
@@ -47,7 +47,7 @@ AGENT_HOUR_UTC_2 = "17"
 # counter. Strings, parsed defensively — see autoblock.ts.
 AUTOBLOCK_THRESHOLD = "3"
 AUTOBLOCK_TTL_DAYS = "60"
-# Telegram drip publishing (see README "Telegram bot" — replaces the old
+# Telegram drip publishing (see docs/telegram.md "Telegram bot" — replaces the old
 # once-daily digest with one standalone post per tick, every 30 minutes).
 # TELEGRAM_CHANNEL_ID
 # empty means posts go to the owner's own DM (TELEGRAM_OWNER_CHAT_ID)
@@ -74,7 +74,7 @@ PUBLISH_END_HOUR_UTC = "18"
 PUBLISH_ENABLED = "true"
 PUBLISH_MAX_PER_DAY = "25"
 # How many candidates the agent saves per run. String, parsed defensively
-# (1-20, else this default with a warning) — see README "Daily scraping
+# (1-20, else this default with a warning) — see docs/scraping-agent.md "Daily scraping
 # agent".
 AGENT_DAILY_PICKS = "15"
 # How much summary you want to read: the target TOTAL body length in
@@ -82,7 +82,7 @@ AGENT_DAILY_PICKS = "15"
 # derive their numbers from this one setting (see summarize.ts's
 # deriveSummarySpec) — string, not a number, so a bad override (missing,
 # non-numeric, outside [400, 4000]) degrades to the 800 default instead of
-# breaking. See README "Summary length".
+# breaking. See docs/architecture.md "Summary length".
 SUMMARY_BODY_TARGET_CHARS = "800"
 
 # Task 58: below this many extracted chars, the pipeline refuses to
@@ -95,8 +95,8 @@ SUMMARY_BODY_TARGET_CHARS = "800"
 # fully-extracted short-form quote.
 MIN_EXTRACTED_CHARS = "300"
 
-# Faithfulness check (see packages/api/src/pipeline/faithfulness.ts, README
-# "Faithfulness check"): a separate Clef Flash judge pass on Workers AI
+# Faithfulness check (see packages/api/src/pipeline/faithfulness.ts,
+# docs/architecture.md "Faithfulness check"): a separate Clef Flash judge pass on Workers AI
 # Standard billing verifies each summary
 # against its source after it validates but before the article is marked
 # ready. FAITHFULNESS_CHECK enabled by default (only the literal "false"
@@ -116,19 +116,19 @@ FAITHFULNESS_ENFORCE = "true"
 FAITHFULNESS_JUDGE_MODEL = "@cf/cloudflare/clef-flash"
 
 # Embeddings — semantic dedup (agent-pool.ts) + semantic search
-# (GET /api/search, README "Semantic dedup & search"). bge-m3: Workers AI's
+# (GET /api/search, docs/semantic-search.md "Semantic dedup & search"). bge-m3: Workers AI's
 # multilingual embedding model (100+ languages, including our ru/en
 # summaries), 1024 dimensions, cosine metric — matches the Vectorize index
 # below exactly (see embeddings.ts's dimension-mismatch guard). Threshold
-# and candidate cap were tuned against real production data — see README
-# for the derivation and the honest "best-effort" caveat.
+# and candidate cap were tuned against real production data — see
+# docs/semantic-search.md for the derivation and the honest "best-effort" caveat.
 EMBEDDING_MODEL = "@cf/baai/bge-m3"
 SEMANTIC_DEDUP_MAX_CANDIDATES = "40"
 SEMANTIC_DEDUP_THRESHOLD = "0.82"
 SEARCH_RATE_PER_MIN = "30"
 SEARCH_MIN_SCORE = "0.5"
 
-# Article images (Task 35, README "Article images"): downloads each
+# Article images (Task 35, docs/architecture.md "Article images"): downloads each
 # article's og:image/twitter:image (if any) through the SSRF-safe fetch
 # guard and stores it in R2 (see the [[r2_buckets]] binding below), served
 # publicly at GET /img/:id. IMAGES_ENABLED enabled by default — only the
@@ -137,11 +137,11 @@ SEARCH_MIN_SCORE = "0.5"
 # `deno task setup` yet) already degrades the same way on its own.
 IMAGES_ENABLED = "true"
 
-# robots.txt compliance (Task 48, README "robots.txt & bot transparency",
+# robots.txt compliance (Task 48, docs/architecture.md "robots.txt & bot transparency",
 # see packages/api/src/pipeline/robots.ts): before any server-side article
 # fetch, the target host's robots.txt is loaded (KV-cached 24h) and
 # evaluated against the generic `User-agent: *` group — this fetcher never
-# declares a distinct bot identity (see README for why). Agent-picked
+# declares a distinct bot identity (see docs/architecture.md for why). Agent-picked
 # candidates that are disallowed are dropped before ranking (no LLM spend);
 # a manually- or Telegram-added URL that's disallowed gets a 409 instead,
 # with an explicit owner override (?force=1 / "force" in the Telegram
@@ -169,8 +169,8 @@ binding = "VECTORS"
 index_name = "clipfeed-embeddings"
 
 # Provisioned by `deno task setup` (or `wrangler r2 bucket create
-# clipfeed-images`) — optional article-thumbnail storage (Task 35, README
-# "Article images"). Same graceful-degradation story as Vectorize above: no
+# clipfeed-images`) — optional article-thumbnail storage (Task 35,
+# docs/architecture.md "Article images"). Same graceful-degradation story as Vectorize above: no
 # IMAGES binding simply means downloadAndStoreImage (images.ts) skips
 # storing an image, the pipeline proceeds unchanged with no image on the
 # article.
@@ -180,10 +180,10 @@ bucket_name = "clipfeed-images"
 
 # Cron fires every 30 minutes (see packages/api/src/scheduled/scheduled.ts):
 #   - AGENT_HOUR_UTC / AGENT_HOUR_UTC_2 (defaults 5/17, empty/invalid
-#     disables that slot): the scraping agent (see README "Daily scraping
-#     agent") runs once at each configured hour (idempotency-checked per
+#     disables that slot): the scraping agent (see docs/scraping-agent.md "Daily
+#     scraping agent") runs once at each configured hour (idempotency-checked per
 #     hour, so the twice-an-hour ticks don't double-run either slot).
-#   - The Telegram drip publish job (see README "Telegram bot") runs on
+#   - The Telegram drip publish job (see docs/telegram.md "Telegram bot") runs on
 #     EVERY tick, gated by its own PUBLISH_START_HOUR_UTC/
 #     PUBLISH_END_HOUR_UTC window + PUBLISH_ENABLED above rather than a
 #     single dispatch hour — it publishes at most one article per tick,
@@ -216,7 +216,7 @@ id = "8e4fddfbda204322a609830cc771124f"
 # in the queue consumer below, not in the request handler's ctx.waitUntil()
 # — that has a hard 30-second cap after the response is sent, and large
 # articles' Workers AI summarization calls have been measured well past
-# that (see README "Queue-based pipeline execution"). A consumer invocation
+# that (see docs/architecture.md "Queue-based pipeline execution"). A consumer invocation
 # gets minutes of wall time instead. max_batch_size = 1 keeps one article
 # per invocation, so one slow summarization never blocks another queued
 # article's budget.
@@ -242,8 +242,8 @@ id = "8e4fddfbda204322a609830cc771124f"
 binding = "JOBS"
 queue = "clipfeed-jobs"
 
-# max_concurrency = 3 (added after a burst investigation — see README
-# "Queue-based pipeline execution"/CLAUDE.md task history): the daily agent
+# max_concurrency = 3 (added after a burst investigation — see
+# docs/architecture.md "Queue-based pipeline execution"/CLAUDE.md task history): the daily agent
 # job enqueues up to AGENT_DAILY_PICKS messages in a tight loop, all landing
 # in the queue within milliseconds of each other. Left unset, Cloudflare
 # auto-scales how many consumer invocations run concurrently to drain a

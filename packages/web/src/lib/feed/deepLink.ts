@@ -1,5 +1,4 @@
-// A Telegram drip post links to "PUBLIC_BASE_URL + /a/<id>" (see README
-// "Telegram bot") — a real path, required so link-preview crawlers (which
+// A Telegram drip post links to "PUBLIC_BASE_URL + /a/<id>" (see docs/telegram.md) — a real path, required so link-preview crawlers (which
 // only ever fetch raw HTML, never a hash fragment) can see it; see
 // GET /a/:id in packages/api/src/index.ts. The legacy hash form
 // ("#article-<id>", Task 29) is still parsed so already-published posts

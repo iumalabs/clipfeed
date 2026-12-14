@@ -236,7 +236,7 @@ export interface DuplicateArticleResponse {
 // 409 body for POST /api/admin/articles (manual/extension adds) and the
 // Telegram save flow, when the target host's robots.txt disallows a
 // generic bot fetch of the article path — see packages/api/src/pipeline/robots.ts
-// and README "robots.txt & bot transparency". Distinct from
+// and docs/architecture.md "robots.txt & bot transparency". Distinct from
 // DuplicateArticleResponse: this is a policy block, not a dedup signal.
 // The owner can override it (?force=1 on the endpoint, "force" in the
 // Telegram message) — never returned at all when html is already supplied
@@ -352,7 +352,7 @@ export interface QueueMessage {
 // GET /api/search (public, semantic mode only — keyword search reuses the
 // existing `q` param on GET /api/articles) — each row carries its cosine
 // score so a caller COULD show it, though this repo's own SPA deliberately
-// doesn't (score-driven ordering only, no visible number — see README).
+// doesn't (score-driven ordering only, no visible number — see docs/semantic-search.md).
 // Score is a plain top-level field, not nested, so both the public and
 // admin search responses share this one shape (the row type is the only
 // difference — see AdminSearchResponse below).

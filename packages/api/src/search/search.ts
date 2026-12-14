@@ -29,7 +29,7 @@ export function parseSearchRatePerMin(raw: string | undefined): number {
   return Math.round(n);
 }
 
-// Empirically derived (see README "Semantic dedup & search" for the live
+// Empirically derived (see docs/semantic-search.md "Semantic dedup & search" for the live
 // query->score table this was tuned against) — Vectorize's topK always
 // returns the K nearest vectors regardless of how far they actually are,
 // so an off-topic query against a small corpus otherwise returns "least

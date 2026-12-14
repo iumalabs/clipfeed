@@ -16,8 +16,8 @@
 # How much summary you want to read: target TOTAL body length in characters
 # (all paragraphs, per language) — the prompt and validation both derive
 # their numbers from this one setting. Valid range 400-4000; anything
-# missing/invalid/out of range falls back to 800. See README "Summary
-# length".
+# missing/invalid/out of range falls back to 800. See docs/architecture.md
+# "Summary length".
 # SUMMARY_BODY_TARGET_CHARS=800
 
 # Below this many extracted chars, the pipeline refuses to summarize
@@ -26,7 +26,7 @@
 # 100-2000; anything missing/invalid/out of range falls back to 300.
 # MIN_EXTRACTED_CHARS=300
 
-# Faithfulness check (see README "Faithfulness check"): a SEPARATE judge
+# Faithfulness check (see docs/architecture.md "Faithfulness check"): a SEPARATE judge
 # pass, always Workers AI Llama regardless of which model wrote the
 # summary, that verifies a summary against its source before the article
 # is marked ready. FAITHFULNESS_CHECK defaults to "true" (only the literal
@@ -44,7 +44,7 @@
 # FAITHFULNESS_ENFORCE=true
 # FAITHFULNESS_JUDGE_MODEL=@cf/cloudflare/clef-flash
 
-# Daily scraping agent (see README "Daily scraping agent"; sources live in
+# Daily scraping agent (see docs/scraping-agent.md "Daily scraping agent"; sources live in
 # packages/api/sources.json, not here). INTEREST_TOPICS steers the ranking
 # call's taste — free text, edit to match what you actually want surfaced.
 # AGENT_HOUR_UTC is a UTC hour (0-23); clearing it to an empty string
@@ -58,7 +58,7 @@
 # AGENT_HOUR_UTC_2=17
 # AGENT_DAILY_PICKS=20
 
-# Curated variety (see README "Curated variety"): topic quotas, priority
+# Curated variety (see docs/scraping-agent.md "Curated variety"): topic quotas, priority
 # sources and the manual domain blocklist all live in committed,
 # fork-editable JSON files (packages/api/curation.json,
 # packages/api/blocklist.json), not env vars. These two vars only tune the
@@ -70,14 +70,14 @@
 # AUTOBLOCK_THRESHOLD=3
 # AUTOBLOCK_TTL_DAYS=60
 
-# Cloudflare Access protection (see README "Protecting your instance").
+# Cloudflare Access protection (see docs/security.md "Protecting your instance").
 # Optional — auth middleware only activates once BOTH are set. Without them
 # a deployed instance is PUBLIC. Set via `wrangler secret put` in production;
 # fine to set here for local testing against a real Access app.
 # ACCESS_TEAM_DOMAIN=your-team.cloudflareaccess.com
 # ACCESS_AUD=
 
-# TESTING ONLY — Playwright E2E owner-mode bypass (see README "E2E tests",
+# TESTING ONLY — Playwright E2E owner-mode bypass (see CONTRIBUTING.md "E2E tests",
 # access-middleware.ts). NEVER set this in production, or in any .dev.vars
 # used for real local development against real data — leaving it "true"
 # lets any request that also sends the X-E2E-Test-Owner header authenticate
@@ -87,7 +87,7 @@
 # exists; do not uncomment it for normal development.
 # E2E_TEST_MODE=true
 
-# Cloudflare Turnstile bot protection (see README "Bot protection
+# Cloudflare Turnstile bot protection (see docs/security.md "Bot protection
 # (Turnstile)"). Optional — only activates once BOTH are set. Requests
 # carrying a verified Access identity bypass Turnstile entirely, so a
 # request from the Chrome extension or a bot using an Access service token
@@ -102,7 +102,7 @@
 # TURNSTILE_SITE_KEY=1x00000000000000000000AA
 # TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
 
-# Telegram bot (see README "Telegram bot"). Optional — active only once all
+# Telegram bot (see docs/telegram.md "Telegram bot"). Optional — active only once all
 # three are set. The webhook is a public path (Telegram can't present an
 # Access identity) protected by its own secret header instead; the bot
 # serves exactly one chat and refuses everyone else.
@@ -114,12 +114,12 @@
 # the Worker can verify a request actually came from Telegram.
 # TELEGRAM_OWNER_CHAT_ID: your numeric Telegram chat id — easiest way to get
 # it is `deno task telegram:setup --get-chat-id` after messaging your new
-# bot once (see README).
+# bot once (see docs/telegram.md).
 # TELEGRAM_BOT_TOKEN=
 # TELEGRAM_WEBHOOK_SECRET=
 # TELEGRAM_OWNER_CHAT_ID=
 
-# Telegram drip publishing (see README "Telegram bot"): one standalone post
+# Telegram drip publishing (see docs/telegram.md "Telegram bot"): one standalone post
 # per hour, replacing the old once-daily digest. TELEGRAM_CHANNEL_ID empty
 # (default) means posts go to your own DM (TELEGRAM_OWNER_CHAT_ID) instead
 # of a channel — set it once you've created a channel and added the bot as
@@ -159,7 +159,7 @@
 # REPO_URL=
 
 # Embeddings — semantic dedup (agent-pool.ts) + semantic search
-# (GET /api/search, README "Semantic dedup & search"). Everything here is
+# (GET /api/search, docs/semantic-search.md "Semantic dedup & search"). Everything here is
 # OPTIONAL: without a Vectorize index provisioned (`deno task setup`, or
 # `wrangler vectorize create clipfeed-embeddings --dimensions=1024
 # --metric=cosine`) and a [[vectorize]] binding in wrangler.toml, both
@@ -172,19 +172,19 @@
 # surviving agent-pool candidates get an embedding call per run;
 # SEMANTIC_DEDUP_THRESHOLD is the cosine-similarity floor above which two
 # candidates are treated as the same story (both empirically derived — see
-# README). SEARCH_RATE_PER_MIN rate-limits the public search endpoint
+# docs/semantic-search.md). SEARCH_RATE_PER_MIN rate-limits the public search endpoint
 # (each query costs one Workers AI call). SEARCH_MIN_SCORE is the cosine
 # floor a semantic-search hit must clear to be returned at all — Vectorize's
 # topK always returns the K nearest vectors regardless of absolute
 # similarity, so without this an off-topic query returns "least far" noise
-# instead of an honest empty result (empirically derived — see README).
+# instead of an honest empty result (empirically derived — see docs/semantic-search.md).
 # EMBEDDING_MODEL=@cf/baai/bge-m3
 # SEMANTIC_DEDUP_MAX_CANDIDATES=40
 # SEMANTIC_DEDUP_THRESHOLD=0.82
 # SEARCH_RATE_PER_MIN=30
 # SEARCH_MIN_SCORE=0.5
 
-# Article images (see README "Article images"): downloads each article's
+# Article images (see docs/architecture.md "Article images"): downloads each article's
 # og:image/twitter:image (if any) through the SSRF-safe fetch guard and
 # stores it in R2 (`deno task setup` provisions the bucket, or
 # `wrangler r2 bucket create clipfeed-images`), served publicly at
@@ -194,7 +194,7 @@
 # whole feature.
 # IMAGES_ENABLED=true
 
-# robots.txt compliance (see README "robots.txt & bot transparency",
+# robots.txt compliance (see docs/architecture.md "robots.txt & bot transparency",
 # packages/api/src/pipeline/robots.ts): gates every server-side
 # article/image fetch on the target host's own robots.txt (KV-cached 24h).
 # ROBOTS_RESPECT defaults to "true"; only the literal "false" disables it.
