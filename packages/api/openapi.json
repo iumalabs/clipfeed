@@ -49,6 +49,29 @@
         "type": "string",
         "enum": ["extension", "manual", "agent", "telegram"]
       },
+      "ArticleRankingFeedback": {
+        "type": "object",
+        "required": ["relevant"],
+        "properties": {
+          "relevant": {
+            "type": "boolean",
+            "description": "Defaults to true on articles with no feedback."
+          },
+          "topic": {
+            "type": ["string", "null"],
+            "description": "A topic from the configured ranking vocabulary."
+          },
+          "notes": { "type": ["string", "null"], "maxLength": 1000 }
+        }
+      },
+      "ArticleRankingFeedbackResponse": {
+        "type": "object",
+        "required": ["feedback", "topics"],
+        "properties": {
+          "feedback": { "$ref": "#/components/schemas/ArticleRankingFeedback" },
+          "topics": { "type": "array", "items": { "type": "string" } }
+        }
+      },
       "FaithfulnessVerdict": {
         "type": ["string", "null"],
         "enum": ["pass", "weak", "fail", null],
@@ -1334,6 +1357,57 @@
           "204": { "description": "Deleted." },
           "404": { "$ref": "#/components/responses/NotFound" },
           "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      }
+    },
+    "/api/admin/articles/{id}/ranking-feedback": {
+      "parameters": [{ "$ref": "#/components/parameters/ArticleId" }],
+      "get": {
+        "tags": ["admin"],
+        "summary": "Get private ranking feedback",
+        "description": "Returns the feedback belonging to the authenticated Access subject, together with the available ranking topics. Articles with no feedback are relevant by default.",
+        "operationId": "getArticleRankingFeedback",
+        "security": [{ "cloudflareAccess": [] }],
+        "responses": {
+          "200": {
+            "description": "Private ranking feedback and topics.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ArticleRankingFeedbackResponse" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "put": {
+        "tags": ["admin"],
+        "summary": "Save private ranking feedback",
+        "description": "Replaces feedback for the authenticated Access subject. Omit topic or notes to clear them.",
+        "operationId": "saveArticleRankingFeedback",
+        "security": [{ "cloudflareAccess": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ArticleRankingFeedback" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved ranking feedback and topics.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ArticleRankingFeedbackResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "413": { "description": "Request body too large." }
         }
       }
     },

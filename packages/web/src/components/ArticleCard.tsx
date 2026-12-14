@@ -24,6 +24,7 @@ import { resolveFlaggedClaims, visibleFaithfulnessBadgeInfo } from "../lib/conte
 import { Tooltip } from "./Tooltip.tsx";
 import { usePrefersReducedMotion, withMotionClass } from "../lib/ui/motion.ts";
 import { pendingCardVariant } from "../lib/feed/agentBatch.ts";
+import { ArticleRankingFeedback } from "./ArticleRankingFeedback.tsx";
 
 const JUST_READY_HIGHLIGHT_MS = 2000;
 
@@ -664,6 +665,14 @@ export function ArticleCard(props: ArticleCardProps) {
               </button>
             </div>
           </div>
+          {isOwner && (
+            <ArticleRankingFeedback
+              key={article.id}
+              articleId={article.id}
+              dict={dict}
+              lang={lang}
+            />
+          )}
         </div>
       )}
     </article>

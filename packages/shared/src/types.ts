@@ -1,6 +1,19 @@
 export type ArticleStatus = "pending" | "ready" | "failed";
 export type AddedVia = "extension" | "manual" | "agent" | "telegram";
 
+export const ARTICLE_RANKING_NOTES_MAX_LENGTH = 1000;
+
+export interface ArticleRankingFeedback {
+  relevant: boolean;
+  topic: string | null;
+  notes: string | null;
+}
+
+export interface ArticleRankingFeedbackResponse {
+  feedback: ArticleRankingFeedback;
+  topics: string[];
+}
+
 // Verdict from the independent faithfulness judge (always Workers AI Llama —
 // see packages/api/src/pipeline/faithfulness.ts), run as a separate pipeline stage
 // after a summary validates but before the article is marked 'ready'. null

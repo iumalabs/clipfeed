@@ -1278,6 +1278,68 @@ ul {
   font-size: 0.875rem;
 }
 
+.ranking-feedback {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 0.875rem;
+}
+
+.ranking-feedback summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.ranking-feedback-form fieldset {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 0;
+  margin: 12px 0 0;
+  border: 0;
+}
+
+.ranking-feedback-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ranking-feedback-check input {
+  accent-color: var(--acc);
+}
+
+.ranking-feedback-field {
+  display: grid;
+  gap: 4px;
+  color: var(--sub);
+}
+
+.ranking-feedback-field :is(select, textarea),
+.ranking-feedback-button {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--txt);
+  font: inherit;
+}
+
+.ranking-feedback-field textarea {
+  resize: vertical;
+}
+
+.ranking-feedback-button {
+  justify-self: start;
+  cursor: pointer;
+}
+
+.ranking-feedback-status {
+  margin-top: 8px;
+  color: var(--sub);
+}
+
 /* --- Pending / failed states --- */
 
 .card--pending .card-title,
