@@ -441,6 +441,7 @@ export function ArticleCard(props: ArticleCardProps) {
 
   const fields = selectSummaryFields(article.title, article.summary_json, effectiveContentLang);
   const source = article.source;
+  const archiveAction = article.archived ? dict.unarchiveAction : dict.archiveAction;
   // Task 25 Part A point 2: a card that just finished (pending->ready,
   // whether an agent-batch member or an owner add) gets a gentle
   // slide+fade-in on top of the existing highlight glow — skipped
@@ -624,45 +625,65 @@ export function ArticleCard(props: ArticleCardProps) {
             )}
             <div class="card-footer-actions">
               {isOwner && (
-                <button
-                  type="button"
-                  class="icon-button"
-                  aria-label={dict.resummarizeAction}
-                  onClick={() => onResummarize(article.id)}
-                >
-                  🔁
-                </button>
+                <Tooltip
+                  text={dict.resummarizeAction}
+                  trigger={
+                    <button
+                      type="button"
+                      class="icon-button"
+                      aria-label={dict.resummarizeAction}
+                      onClick={() => onResummarize(article.id)}
+                    >
+                      🔁
+                    </button>
+                  }
+                />
               )}
               {isOwner && (
-                <button
-                  type="button"
-                  class="icon-button"
-                  aria-label={article.archived ? dict.unarchiveAction : dict.archiveAction}
-                  onClick={() => onArchiveToggle(article.id, !article.archived)}
-                >
-                  {article.archived ? "📤" : "🗄"}
-                </button>
+                <Tooltip
+                  text={archiveAction}
+                  trigger={
+                    <button
+                      type="button"
+                      class="icon-button"
+                      aria-label={archiveAction}
+                      onClick={() => onArchiveToggle(article.id, !article.archived)}
+                    >
+                      {article.archived ? "📤" : "🗄"}
+                    </button>
+                  }
+                />
               )}
               {isOwner && (
-                <button
-                  type="button"
-                  class="icon-button"
-                  aria-label={dict.deleteAction}
-                  onClick={() => {
-                    if (confirm(dict.deleteConfirm)) onDelete(article.id);
-                  }}
-                >
-                  🗑
-                </button>
+                <Tooltip
+                  text={dict.deleteAction}
+                  trigger={
+                    <button
+                      type="button"
+                      class="icon-button"
+                      aria-label={dict.deleteAction}
+                      onClick={() => {
+                        if (confirm(dict.deleteConfirm)) onDelete(article.id);
+                      }}
+                    >
+                      🗑
+                    </button>
+                  }
+                />
               )}
-              <button
-                type="button"
-                class="icon-button"
-                aria-label={dict.collapseAction}
-                onClick={() => onToggleExpand(article.id)}
-              >
-                ▲
-              </button>
+              <Tooltip
+                text={dict.collapseAction}
+                trigger={
+                  <button
+                    type="button"
+                    class="icon-button"
+                    aria-label={dict.collapseAction}
+                    onClick={() => onToggleExpand(article.id)}
+                  >
+                    ▲
+                  </button>
+                }
+              />
             </div>
           </div>
           {isOwner && (

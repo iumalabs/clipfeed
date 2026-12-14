@@ -32,7 +32,23 @@ test.describe("owner archive/unarchive", () => {
     await card.locator(".card-title-button").click();
     await expect(card).toHaveAttribute("aria-expanded", "true");
 
-    await card.getByRole("button", { name: "В архив" }).click();
+    const actions = card.locator(".card-footer-actions");
+    const tooltip = actions.getByRole("tooltip");
+    for (const label of ["Пересказать заново", "В архив", "Удалить", "Свернуть"]) {
+      await actions.getByRole("button", { name: label, exact: true }).hover();
+      await expect(tooltip).toHaveText(label);
+      await expect(tooltip).toBeVisible();
+    }
+    await card.locator(".card-title-button").hover();
+    await expect(tooltip).toHaveCount(0);
+
+    const archiveButton = actions.getByRole("button", { name: "В архив" });
+    await archiveButton.focus();
+    await expect(tooltip).toHaveText("В архив");
+    await page.keyboard.press("Escape");
+    await expect(tooltip).toHaveCount(0);
+    await expect(archiveButton).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(card).not.toBeAttached();
 
     // Switch to the archived view (owner-only sidebar toggle) — the same
@@ -46,7 +62,10 @@ test.describe("owner archive/unarchive", () => {
     // scratch — but avoids a false "still archived" reading if this test is
     // ever re-run against a persisted worker without reseeding).
     await archivedCard.locator(".card-title-button").click();
-    await archivedCard.getByRole("button", { name: "Из архива" }).click();
+    const unarchiveButton = archivedCard.getByRole("button", { name: "Из архива" });
+    await unarchiveButton.hover();
+    await expect(archivedCard.getByRole("tooltip")).toHaveText("Из архива");
+    await unarchiveButton.click();
     await expect(archivedCard).not.toBeAttached();
 
     await page.locator(".archive-link").click();

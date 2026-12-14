@@ -17,10 +17,20 @@ test("visitor sees only the ready article — pending/failed rows never appear",
   await page.locator(".tag-pill", { hasText: "e2e-ownervis" }).first().click();
   await expect(page.locator(".filter-chip")).toContainText("e2e-ownervis");
 
-  await expect(page.locator('[data-article-id="e2e-ownervis-ready"]')).toBeVisible();
+  const readyCard = page.locator('[data-article-id="e2e-ownervis-ready"]');
+  await expect(readyCard).toBeVisible();
   await expect(page.locator('[data-article-id="e2e-ownervis-pending"]')).toHaveCount(0);
   await expect(page.locator('[data-article-id="e2e-ownervis-failed"]')).toHaveCount(0);
   await expect(page.locator("article")).toHaveCount(1);
+
+  await readyCard.locator(".card-title-button").click();
+  const actions = readyCard.locator(".card-footer-actions");
+  const collapseButton = actions.getByRole("button", { name: "Свернуть" });
+  await expect(actions.getByRole("button")).toHaveCount(1);
+  await collapseButton.hover();
+  await expect(actions.getByRole("tooltip")).toHaveText("Свернуть");
+  await collapseButton.click();
+  await expect(readyCard).toHaveAttribute("aria-expanded", "false");
 });
 
 test("owner sees the ready, pending, and failed rows for the same fixture group", async ({ page }) => {
