@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.0](https://github.com/iumalabs/clipfeed/compare/v1.3.0...v1.4.0) (2026-12-14)
+
+
+### Features
+
+* **ranking:** add private article feedback ([5deed5e](https://github.com/iumalabs/clipfeed/commit/5deed5e1e1ee7b2e03cd0d2d68263e1a5bd17307))
+* **ranking:** add private article feedback ([932d246](https://github.com/iumalabs/clipfeed/commit/932d2467392547b11780e5fdc4a555fdf2f61dba))
+
 ## [1.3.0](https://github.com/iumalabs/clipfeed/compare/v1.2.1...v1.3.0) (2026-12-13)
 
 
