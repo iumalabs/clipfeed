@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.5.0](https://github.com/iumalabs/clipfeed/compare/v1.4.0...v1.5.0) (2026-12-14)
+
+
+### Features
+
+* **web:** add article action tooltips ([0855749](https://github.com/iumalabs/clipfeed/commit/0855749af061dfa88e884a77fe62c9ae797d5b39))
+* **web:** add article action tooltips ([078f211](https://github.com/iumalabs/clipfeed/commit/078f211fed4b07a1a19c7eac4d2ee3093d174fab))
+
+
+### Bug Fixes
+
+* **ranking:** refill short article selections ([7aec49d](https://github.com/iumalabs/clipfeed/commit/7aec49db2179021f3c9867b0606d96487470cd89))
+* **ranking:** refill short article selections ([88de032](https://github.com/iumalabs/clipfeed/commit/88de03205ac44e517c118858eec09b316f8e03d5))
+* **web:** handle Escape as soon as a tooltip opens ([f4a25a2](https://github.com/iumalabs/clipfeed/commit/f4a25a21b3aed46431b86ef011dd9cf584217f17))
+
 ## [1.4.0](https://github.com/iumalabs/clipfeed/compare/v1.3.0...v1.4.0) (2026-12-14)
 
 
