@@ -1270,12 +1270,18 @@ ul {
 .card-footer-actions {
   display: flex;
   gap: 6px;
+  margin-inline-start: auto;
 }
 
 .card-footer-actions .icon-button {
   width: 30px;
   height: 30px;
   font-size: 0.875rem;
+}
+
+.card-footer-actions .tooltip-popover {
+  inset: auto 0 100% auto;
+  margin: 0 0 6px;
 }
 
 .ranking-feedback {

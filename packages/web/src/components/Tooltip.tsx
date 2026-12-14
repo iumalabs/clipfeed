@@ -18,12 +18,8 @@ function useIsTouchDevice(): boolean {
   return touch;
 }
 
-// A small, dependency-free tooltip: hover + keyboard focus on desktop, tap
-// to toggle on touch (dismissed by an outside tap or Escape) — see
-// nextTooltipOpen (tooltip.ts) for the exact open/close table this wires
-// up. `trigger` is cloned with the accessibility attributes and event
-// handlers added on top of whatever the caller already put there (e.g. the
-// faithfulness badge's own classes/text stay untouched).
+// Native buttons keep their own click and keyboard activation. A passive
+// trigger (such as the faithfulness badge) can also toggle the tooltip itself.
 export function Tooltip({ text, trigger }: TooltipProps) {
   const [open, setOpen] = useState(false);
   const isTouch = useIsTouchDevice();
@@ -55,23 +51,29 @@ export function Tooltip({ text, trigger }: TooltipProps) {
   }, [open]);
 
   const triggerProps = trigger.props as Record<string, unknown>;
+  const isButton = trigger.type === "button";
   const mergedClass = [triggerProps.class, "tooltip-trigger"].filter(Boolean).join(" ");
+  const description = open && triggerProps["aria-label"] !== text
+    ? [triggerProps["aria-describedby"], tooltipId].filter(Boolean).join(" ")
+    : triggerProps["aria-describedby"];
   const triggerElement = cloneElement(trigger, {
+    ...(!isButton && {
+      role: "button",
+      tabIndex: 0,
+      onClick: () => dispatch("toggle"),
+      onKeyDown: (e: KeyboardEvent) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          dispatch("toggle");
+        }
+      },
+    }),
     class: mergedClass,
-    role: "button",
-    tabIndex: 0,
-    "aria-describedby": tooltipId,
+    "aria-describedby": description,
     onMouseEnter: () => dispatch("pointer-enter"),
     onMouseLeave: () => dispatch("pointer-leave"),
     onFocus: () => dispatch("focus"),
     onBlur: () => dispatch("blur"),
-    onClick: () => dispatch("toggle"),
-    onKeyDown: (e: KeyboardEvent) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        dispatch("toggle");
-      }
-    },
   });
 
   return (
