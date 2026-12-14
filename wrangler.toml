@@ -11,7 +11,8 @@ compatibility_date = "2026-07-01"
 # Worker once you have a real domain. Safe to flip back to `true` (or delete
 # the line) for a fork that hasn't set up a custom domain yet.
 workers_dev = false
-preview_urls = true
+# Disable version URLs for the production Worker.
+preview_urls = false
 
 [vars]
 # Use an authenticated Gateway with Unified Billing and no provider keys.
