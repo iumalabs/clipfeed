@@ -134,10 +134,9 @@ potential effect on article archiving. Candidates with ambiguous results remain 
 without affecting publication.
 
 The labeled development/holdout comparison is complete. A ten-article, read-only replay of recent
-production D1 summaries is also recorded in the results document. It compares Clef outputs with
-saved Llama decisions but is not a live parallel pipeline and does not use independent gold labels.
-Keep issue #115 open for human review and a production shadow decision; no model switch or
-production write has been made. Repeat with
+production D1 summaries and the aligned follow-up replay are also recorded in the results document.
+Clef Flash is now the production source-verification judge (`FAITHFULNESS_JUDGE_MODEL` is
+`@cf/cloudflare/clef-flash`), following the holdout, replay, and 72-claim follow-up. Repeat with
 `deno task eval:models faithfulness-shadow --size 10 --days 30 --out-dir .clipfeed-eval/faithfulness-shadow-live`;
 rebuild the HTML from saved responses with `deno task eval:models faithfulness-shadow-report`.
 
@@ -161,8 +160,9 @@ Clef classification call is worthwhile.
 
 The first private snapshot contains 99 fresh feed and Hacker News candidates. The
 `eval:ranker:sample` task can still generate this feed-only data. It does not run the production
-filters. For #116, collect at least two more candidate pools from non-overlapping 24-hour windows
-and check for URL or story overlap before comparing results.
+filters. Two production-filtered comparisons and the resulting decision to use Clef Flash are
+recorded in
+[model evaluation results](model-evaluation-results.md#second-production-filtered-ranker-pool-and-ranking-decision).
 
 #### Capture a production-filtered pool
 
@@ -230,10 +230,11 @@ marked `skip` count toward response completeness and are excluded from the ranke
 specific examples. For every accepted replacement, verify the normal path, fallback, and rollback.
 If a candidate is rejected, preserve the results and dataset for the next comparison.
 
-The decision record defers replacing the default summary and ranking models and keeps Llama as the
-source-verification judge. The limited Luna canary gathers production evidence for the remaining
-quality and cost gates. New Haiku comparisons use Haiku 5.5. See the decision table and evidence in
-[model evaluation results](model-evaluation-results.md#model-decisions).
+The decision record selects GPT-6 Luna with Llama 4 Scout fallback for summaries and Clef Flash for
+source verification and article ranking. Production routing is recorded in `docs/architecture.md`;
+see the decision table and evidence in
+[model evaluation results](model-evaluation-results.md#model-decisions). New Haiku comparisons use
+Haiku 5.5.
 
 ### Recent summary replay
 

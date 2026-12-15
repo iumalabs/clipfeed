@@ -8,12 +8,16 @@ check. A timeout, provider error, or failed validation after the allowed retry s
 Scout. Scout uses the `AI` binding directly with Workers AI Standard Billing, which can draw on the
 daily free neuron allowance. With only one call left, Luna runs once.
 
-Clef Flash verifies summaries through the `AI` binding with Workers AI Standard Billing.
+Clef Flash verifies summaries and ranks articles through the `AI` binding with Workers AI Standard
+Billing. Ranking sends one bounded topic/skip decision per candidate in batches of up to 20 and
+feeds the ranked decisions into the same deterministic selection rules described in
+[the scraping agent docs](scraping-agent.md#ranking-diversity-aware-not-just-newestmost-relevant).
+`RANK_MODEL` defaults to `@cf/cloudflare/clef-flash`; setting it to another catalog model ID uses
+the Gateway-backed chat-ranking path.
 
-`CF_AI_GATEWAY_ID` selects the authenticated Gateway used for Luna, ranking, embeddings, and
-configured chat judges. Use Unified Billing credits, Workers AI billing set to **Unified billing**,
-and no stored provider keys. Gateway requests omit provider credentials and disable payload logging.
-`RANK_MODEL` configures ranking independently. See
+`CF_AI_GATEWAY_ID` selects the authenticated Gateway used for Luna, embeddings, and configured chat
+rankers or judges. Use Unified Billing credits, Workers AI billing set to **Unified billing**, and
+no stored provider keys. Gateway requests omit provider credentials and disable payload logging. See
 [Deploy your own (fork)](../README.md#deploy-your-own-fork).
 
 ### Validation profiles

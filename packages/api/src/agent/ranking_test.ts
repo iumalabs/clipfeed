@@ -2,6 +2,7 @@ import "../env.d.ts";
 import { fakeGatewayAi } from "../testing/fake_gateway.ts";
 import { assertEquals } from "@std/assert";
 import {
+  CLEF_FLASH_RANKER_MODEL,
   type CurationSelectionConfig,
   dedupStories,
   DEFAULT_AGENT_DAILY_PICKS,
@@ -668,6 +669,170 @@ Deno.test("rankCandidates uses the configured model and explicit Gateway on ever
     ["anthropic/claude-haiku-5.5", options],
     ["anthropic/claude-haiku-4.5", options],
   ]);
+});
+
+Deno.test("rankCandidates: Clef Flash uses direct Workers AI decisions, ranks by probability, and skips rejected candidates", async () => {
+  const calls: unknown[] = [];
+  const env = makeEnv({
+    RANK_MODEL: CLEF_FLASH_RANKER_MODEL,
+    AGENT_DAILY_PICKS: "1",
+    AI: {
+      run(model, input, options) {
+        calls.push({ model, input, options });
+        const request = input as {
+          model: string;
+          state: string;
+          questions: Record<string, { criteria: Record<string, string> }>;
+        };
+        assertEquals(model, CLEF_FLASH_RANKER_MODEL);
+        assertEquals(options, undefined);
+        assertEquals(request.model, "clef-flash");
+        const state = JSON.parse(request.state) as {
+          interests: string;
+          candidates: Array<{ id: string }>;
+        };
+        assertEquals(state.interests, "interests");
+        assertEquals(state.candidates.map((candidate) => candidate.id), ["a", "b"]);
+        assertEquals(Object.keys(request.questions), ["candidate_1", "candidate_2"]);
+        assertEquals("linux" in request.questions.candidate_1.criteria, true);
+        assertEquals("skip" in request.questions.candidate_1.criteria, true);
+        return Promise.resolve({
+          answers: {
+            // Highest topic probability, but explicitly rejected.
+            candidate_1: { choice: "skip", probabilities: { linux: 0.95, other: 0.01 } },
+            candidate_2: { choice: "other", probabilities: { other: 0.8, linux: 0.1 } },
+          },
+        });
+      },
+    },
+  });
+  const candidates = [
+    makeCandidate({ id: "a", sourceId: "src-a" }),
+    makeCandidate({ id: "b", sourceId: "src-b" }),
+  ];
+  assertEquals(await rankCandidates(env, "interests", candidates), ["b"]);
+  assertEquals(calls.length, 1);
+});
+
+Deno.test("rankCandidates: Clef Flash batches pools over 20 candidates and ranks across batches", async () => {
+  const batchSizes: number[] = [];
+  let calls = 0;
+  const env = makeEnv({
+    RANK_MODEL: CLEF_FLASH_RANKER_MODEL,
+    AGENT_DAILY_PICKS: "1",
+    AI: {
+      run(_model, input) {
+        calls++;
+        const request = input as { state: string };
+        const state = JSON.parse(request.state) as { candidates: Array<{ id: string }> };
+        batchSizes.push(state.candidates.length);
+        const answers: Record<string, unknown> = {};
+        for (const [index, candidate] of state.candidates.entries()) {
+          answers[`candidate_${index + 1}`] = candidate.id === "c21"
+            ? { choice: "ai", probabilities: { ai: 0.95 } }
+            : { choice: "other", probabilities: { other: 0.2 } };
+        }
+        return Promise.resolve({ answers });
+      },
+    },
+  });
+  const candidates = Array.from(
+    { length: 22 },
+    (_, index) => makeCandidate({ id: `c${index + 1}`, sourceId: `src-${index + 1}` }),
+  );
+  assertEquals(await rankCandidates(env, "interests", candidates), ["c21"]);
+  assertEquals(calls, 2);
+  assertEquals(batchSizes, [20, 2]);
+});
+
+Deno.test("rankCandidates: Clef Flash retries an incomplete decision response and accepts the retry", async () => {
+  let calls = 0;
+  const env = makeEnv({
+    RANK_MODEL: CLEF_FLASH_RANKER_MODEL,
+    AGENT_DAILY_PICKS: "1",
+    AI: {
+      run() {
+        calls++;
+        const answers = calls === 1 ? {} : {
+          candidate_1: { choice: "other", confidence: 0.6 },
+          candidate_2: { choice: "other", confidence: 0.9 },
+        };
+        return Promise.resolve({ response: { answers } });
+      },
+    },
+  });
+  const candidates = [
+    makeCandidate({ id: "a", sourceId: "src-a" }),
+    makeCandidate({ id: "b", sourceId: "src-b" }),
+  ];
+  assertEquals(await rankCandidates(env, "interests", candidates), ["b"]);
+  assertEquals(calls, 2);
+});
+
+Deno.test("rankCandidates: Clef Flash falls back when both decision attempts are incomplete", async () => {
+  let calls = 0;
+  const env = makeEnv({
+    RANK_MODEL: CLEF_FLASH_RANKER_MODEL,
+    AGENT_DAILY_PICKS: "1",
+    AI: {
+      run() {
+        calls++;
+        return Promise.resolve({ answers: {} });
+      },
+    },
+  });
+  const candidates = [
+    makeCandidate({ id: "a", sourceId: "src-a" }),
+    makeCandidate({ id: "b", sourceId: "src-b" }),
+  ];
+  assertEquals(await rankCandidates(env, "interests", candidates), ["a"]);
+  assertEquals(calls, 2);
+});
+
+Deno.test("rankCandidates: Clef Flash passes already selected titles into backfill questions", async () => {
+  const requests: Array<
+    { state: Record<string, unknown>; questions: Record<string, { instructions: string }> }
+  > = [];
+  const env = makeEnv({
+    RANK_MODEL: CLEF_FLASH_RANKER_MODEL,
+    AGENT_DAILY_PICKS: "2",
+    AI: {
+      run(_model, input) {
+        const request = input as {
+          state: string;
+          questions: Record<string, { instructions: string }>;
+        };
+        const state = JSON.parse(request.state) as Record<string, unknown>;
+        requests.push({ state, questions: request.questions });
+        const candidates = state.candidates as Array<{ id: string }>;
+        const answers: Record<string, unknown> = {};
+        for (const [index, candidate] of candidates.entries()) {
+          answers[`candidate_${index + 1}`] = requests.length === 1
+            ? {
+              choice: candidate.id === "a" ? "other" : "skip",
+              probabilities: candidate.id === "a" ? { other: 0.9 } : { skip: 0.9 },
+            }
+            : {
+              choice: "other",
+              confidence: candidate.id === "b" ? 0.8 : 0.2,
+            };
+        }
+        return Promise.resolve({ answers });
+      },
+    },
+  });
+  const candidates = [
+    makeCandidate({ id: "a", sourceId: "src-a", title: "Selected story alpha" }),
+    makeCandidate({ id: "b", sourceId: "src-b", title: "Backfill story beta" }),
+    makeCandidate({ id: "c", sourceId: "src-c", title: "Backfill story gamma" }),
+  ];
+  assertEquals(await rankCandidates(env, "interests", candidates), ["a", "b"]);
+  assertEquals(requests.length, 2);
+  assertEquals(requests[1].state.alreadySelectedTitles, ["Selected story alpha"]);
+  assertEquals(
+    requests[1].questions.candidate_1.instructions.includes("Selected story alpha"),
+    true,
+  );
 });
 
 // --- rankCandidates: the rendered prompt states N, the hard rules, and the ---
