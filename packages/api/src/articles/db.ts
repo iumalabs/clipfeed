@@ -1453,20 +1453,33 @@ export interface PublishCandidate {
   image_height: number | null;
 }
 
+export type PublishQueueScope = "all" | "hn" | "non-hn";
+
 // Oldest un-drip-published 'ready' article, non-archived, added within the
-// given window (see telegram-publish.ts's 48h lookback — keeps a
-// freshly-enabled drip from working through months of backlog). ORDER BY
-// added_at ASC with a small LIMIT rather than a bare LIMIT 1: a row with
-// unparseable summary_json (shouldn't happen, see listRecentReadyArticles)
-// is skipped in favor of the next-oldest instead of stalling the whole
-// drip queue behind one bad row.
+// given window (today's UTC calendar day — see telegram-publish.ts's
+// utcDayStartIso). ORDER BY added_at ASC with a small LIMIT rather than a
+// bare LIMIT 1: a row with unparseable summary_json (shouldn't happen, see
+// listRecentReadyArticles) is skipped in favor of the next-oldest instead
+// of stalling the whole drip queue behind one bad row.
+//
+// `scope` splits the two independent Telegram streams: HN-tagged articles
+// (`tags` contains the exact JSON string "hn", same tag the agent writes
+// for sources.json's `hn` entry) are published under their own daily cap,
+// while every other article stays in the general stream. `all` preserves
+// the pre-split single-queue behavior for callers/tests that need it.
 export async function getNextPublishCandidate(
   db: D1Database,
   sinceIso: string,
+  scope: PublishQueueScope = "all",
 ): Promise<PublishCandidate | null> {
+  const tagFilter = scope === "hn"
+    ? ` AND tags LIKE '%"hn"%'`
+    : scope === "non-hn"
+    ? ` AND COALESCE(tags, '') NOT LIKE '%"hn"%'`
+    : "";
   const result = await db.prepare(
     `SELECT id, url, source, faithfulness_verdict, summary_json, image_key, image_width, image_height FROM articles
-     WHERE status = 'ready' AND archived = 0 AND telegram_published_at IS NULL AND added_at >= ?
+     WHERE status = 'ready' AND archived = 0 AND telegram_published_at IS NULL AND added_at >= ?${tagFilter}
      ORDER BY added_at ASC
      LIMIT 20`,
   ).bind(sinceIso).all<

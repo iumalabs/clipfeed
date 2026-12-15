@@ -123,8 +123,9 @@
 # TELEGRAM_WEBHOOK_SECRET=
 # TELEGRAM_OWNER_CHAT_ID=
 
-# Telegram drip publishing (see docs/telegram.md "Telegram bot"): one standalone post
-# per hour, replacing the old once-daily digest. TELEGRAM_CHANNEL_ID empty
+# Telegram drip publishing (see docs/telegram.md "Telegram bot"): up to two
+# standalone posts per tick — one general and one HN — replacing the old
+# once-daily digest. TELEGRAM_CHANNEL_ID empty
 # (default) means posts go to your own DM (TELEGRAM_OWNER_CHAT_ID) instead
 # of a channel — set it once you've created a channel and added the bot as
 # admin (e.g. "@your_channel" or a "-100..." numeric id). PUBLISH_START_
@@ -132,10 +133,14 @@
 # window in UTC; PUBLISH_ENABLED (default "true") is the on/off switch —
 # only the literal "false" disables it. The drip only ever selects the
 # current UTC day's articles; PUBLISH_MAX_PER_DAY (default 20) caps how many
-# are actually sent per UTC day, as a flood guard against the scraping agent
-# producing more than one batch in a day. A manually-added article's
-# immediate publish is exempt from this cap entirely — the owner explicitly
-# chose to post that one, so it neither waits on it nor eats into it.
+# non-HN articles are actually sent per UTC day, as a flood guard against the
+# scraping agent producing more than one batch in a day.
+# PUBLISH_HN_MAX_PER_DAY (default 15, 0 disables) is the independent daily
+# cap for HN-tagged posts — separate counter, not counted against
+# PUBLISH_MAX_PER_DAY; each tick may publish one general and one HN post.
+# A manually-added article's immediate publish is exempt from both caps
+# entirely — the owner explicitly chose to post that one, so it neither
+# waits on them nor eats into them.
 # TELEGRAM_CHANNEL_ID=
 # TELEGRAM_CHANNEL_URL: the public https://t.me/<name> link shown to
 # visitors as a "Subscribe on Telegram" banner (Sidebar.tsx/FilterSheet.tsx,
@@ -148,6 +153,7 @@
 # PUBLISH_END_HOUR_UTC=18
 # PUBLISH_ENABLED=true
 # PUBLISH_MAX_PER_DAY=20
+# PUBLISH_HN_MAX_PER_DAY=15
 
 # Public origin of this deployed instance, e.g. https://example.com — used
 # only to build links in Telegram messages (the drip post's card link,
