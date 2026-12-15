@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.6.0](https://github.com/iumalabs/clipfeed/compare/v1.5.1...v1.6.0) (2026-12-15)
+
+
+### Features
+
+* **agent:** add dedicated Hacker News feed ([#163](https://github.com/iumalabs/clipfeed/issues/163)) ([2e5b28e](https://github.com/iumalabs/clipfeed/commit/2e5b28e7ec50eebc1d39a4b59214d0961c018b1c))
+* **eval:** extract reusable versioned evaluation runner ([#164](https://github.com/iumalabs/clipfeed/issues/164)) ([cb8b564](https://github.com/iumalabs/clipfeed/commit/cb8b564b932e8cfcc256a0fcddbb32b1a2afccbf))
+* **ranking:** use Clef Flash for article ranking ([#161](https://github.com/iumalabs/clipfeed/issues/161)) ([98da9b5](https://github.com/iumalabs/clipfeed/commit/98da9b529e37d90de278d16e3828ab5912bae826))
+* **telegram:** add separate Hacker News drip queue ([#165](https://github.com/iumalabs/clipfeed/issues/165)) ([7fcd4c0](https://github.com/iumalabs/clipfeed/commit/7fcd4c03caf895369485bd60528bb9d1f0779096))
+
+
+### Bug Fixes
+
+* **web:** split footer into two lines ([#169](https://github.com/iumalabs/clipfeed/issues/169)) ([3c02456](https://github.com/iumalabs/clipfeed/commit/3c024568352557cdea74681364f7356a6d70e537))
+
 ## [1.5.1](https://github.com/iumalabs/clipfeed/compare/v1.5.0...v1.5.1) (2026-12-14)
 
 
