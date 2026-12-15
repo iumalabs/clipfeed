@@ -23,14 +23,6 @@ export function Footer({ dict, repoUrl, telegramChannelUrl }: FooterProps) {
   return (
     <footer class="app-footer">
       <p class="app-footer-line">
-        © {year} Maksim Yugai
-        <span class="app-footer-sep" aria-hidden="true">·</span>
-        v{APP_VERSION}
-        <span class="app-footer-sep" aria-hidden="true">·</span>
-        {licenseUrl
-          ? <a href={licenseUrl} target="_blank" rel="noreferrer">{dict.footerLicenseLabel}</a>
-          : dict.footerLicenseLabel}
-        <span class="app-footer-sep" aria-hidden="true">·</span>
         {dict.footerContentNotice}
         <span class="app-footer-sep" aria-hidden="true">·</span>
         <a href="/bot">{dict.footerBotLinkLabel}</a>
@@ -42,6 +34,15 @@ export function Footer({ dict, repoUrl, telegramChannelUrl }: FooterProps) {
             </a>
           </>
         )}
+      </p>
+      <p class="app-footer-line">
+        © {year} Maksim Yugai
+        <span class="app-footer-sep" aria-hidden="true">·</span>
+        v{APP_VERSION}
+        <span class="app-footer-sep" aria-hidden="true">·</span>
+        {licenseUrl
+          ? <a href={licenseUrl} target="_blank" rel="noreferrer">{dict.footerLicenseLabel}</a>
+          : dict.footerLicenseLabel}
       </p>
     </footer>
   );
