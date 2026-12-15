@@ -47,6 +47,11 @@ by article group for the final set. The loader checks each text hash. Git ignore
 
 ## Story 2. Build a reproducible Deno summary evaluation runner
 
+The shared `iuma-eval-run/1` runner/format, the ClipFeed summary suite, the SlangBot entry suite
+example, offline scoring/rerun and baseline comparison commands are documented in
+[Reusable evaluation runner](evaluation-runner.md). Existing `eval:models` commands and version 1
+report files remain supported.
+
 | Model               | Evaluation ID                                   | Why compare it                                                                                                                                                                                    |
 | ------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Claude Haiku 5.5    | `anthropic/claude-haiku-5.5` through AI Gateway | Latest Haiku reference for new summary and ranking comparisons. [Cloudflare catalog](https://developers.cloudflare.com/ai/models/anthropic/claude-haiku-5.5/)                                     |

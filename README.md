@@ -152,6 +152,9 @@ by default).
   queue-based pipeline.
 - [docs/scraping-agent.md](docs/scraping-agent.md) — daily agent, sources, ranking, curated variety,
   self-healing failures, bullet repair and schedule.
+- [docs/evaluation-runner.md](docs/evaluation-runner.md) — the reusable versioned evaluation runner
+  used by ClipFeed and sibling services (summary/SlangBot suites, baseline comparison, offline
+  rescoring).
 - [docs/semantic-search.md](docs/semantic-search.md) — embeddings, semantic dedup and search.
 - [docs/telegram.md](docs/telegram.md) — Telegram bot auth, setup, channel publishing and drip
   schedule.
