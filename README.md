@@ -88,8 +88,9 @@ is tied to a specific account, domain, or Access team.
    access. There is no provider credential to configure. For existing deployments, verify the new
    Worker before deleting an old provider key or BYOK configuration. Keep Cloudflare tokens.
 
-   Scout uses Standard Billing through the AI binding without a Gateway setting. Set `RANK_MODEL`
-   for ranking using a model ID from the Cloudflare catalog. `PENDING_TIMEOUT_MIN` and
+   Scout and Clef Flash use Standard Billing through the AI binding without a Gateway setting.
+   `RANK_MODEL` defaults to `@cf/cloudflare/clef-flash`; set it to a chat model ID from the
+   Cloudflare catalog to use a Gateway-backed ranking model instead. `PENDING_TIMEOUT_MIN` and
    `QUEUE_WAIT_TIMEOUT_MIN` bound in-flight and queued articles.
 4. `deno task deploy`.
 5. **`workers_dev = false`** in `wrangler.toml` means your Worker does **not** get a `*.workers.dev`

@@ -226,11 +226,15 @@ already-curated set of picks where being a bit more aggressive is safer.
 ## Ranking: diversity-aware, not just "newest/most relevant"
 
 The primary ranking call asks the model for diverse, substantive stories across the owner's
-interests. The selector applies priority sources and topic quotas, then fills from the ranked list
-with up to two picks per source. When this leaves open slots, the agent can make one more ranking
-request for candidates absent from the first ranked list. The selector uses the usual limit first,
-then allows one extra approved story per source at a time. It stops at the target or when there are
-no eligible stories left.
+interests. Production uses Clef Flash through the `AI` binding with Workers AI Standard Billing:
+`ranking.ts` sends one bounded topic-or-skip choice question per candidate in batches of up to 20,
+ranks non-skipped decisions by topic probability (or confidence), and then applies the same
+deterministic selection rules as the Gateway-backed chat ranking path. Setting `RANK_MODEL` to a
+chat model ID from the Cloudflare catalog switches back to that Gateway path. The selector applies
+priority sources and topic quotas, then fills from the ranked list with up to two picks per source.
+When this leaves open slots, the agent can make one more ranking request for candidates absent from
+the first ranked list. The selector uses the usual limit first, then allows one extra approved story
+per source at a time. It stops at the target or when there are no eligible stories left.
 
 If both primary attempts fail, the existing recency fallback prioritizes one article from each
 source before taking more from the same source.

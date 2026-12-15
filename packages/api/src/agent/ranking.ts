@@ -1,6 +1,7 @@
 import "../env.d.ts";
 import type { Candidate, SourceConfig } from "./agent-types.ts";
 import { requestGatewayText, resolveChatModel } from "../pipeline/ai-gateway.ts";
+import { normalizeAiChatResponse } from "../pipeline/ai-response.ts";
 import { stripJsonFences, SUMMARIZE_CALL_TIMEOUT_MS, withTimeout } from "../pipeline/summarize.ts";
 import { findRecentTitles } from "../articles/db.ts";
 import { titleSimilarity } from "../lib/title-similarity.ts";
@@ -9,6 +10,9 @@ import { domainMatchesAny } from "./domain-block.ts";
 import { hostname } from "../lib/url-host.ts";
 
 export const DEFAULT_AGENT_DAILY_PICKS = 20;
+export const CLEF_FLASH_RANKER_MODEL = "@cf/cloudflare/clef-flash";
+const CLEF_FLASH_REQUEST_MODEL = "clef-flash";
+const CLEF_RANK_BATCH_SIZE = 20;
 const MIN_AGENT_DAILY_PICKS = 1;
 const MAX_AGENT_DAILY_PICKS = 20;
 const RANK_MAX_TOKENS = 400;
@@ -110,6 +114,165 @@ function buildRankUserMessage(interests: string, candidates: Candidate[]): strin
 export interface RankedItem {
   id: string;
   topic: string;
+}
+
+export interface ClefRankPayload {
+  state: string;
+  questions: Record<string, unknown>;
+  keys: Array<{ decision: string; id: string }>;
+}
+
+export interface ClefRankDecision {
+  id: string;
+  topic: string;
+  score: number;
+  index: number;
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function numeric(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function clefTopicCriteria(vocabulary: readonly string[]): Record<string, string> {
+  const descriptions: Record<string, string> = {
+    ai: "Artificial intelligence, machine learning, and AI industry news.",
+    hardware: "Computer hardware, chips, devices, and infrastructure.",
+    linux: "Linux, open source operating systems, and related communities.",
+    security: "Security research, vulnerabilities, incidents, and defense.",
+    programming: "Software engineering, programming languages, and developer tools.",
+    science: "Science and research, including notable technology-related discoveries.",
+    business: "Technology companies, markets, policy, and industry developments.",
+    other: "A relevant technology or science story outside the categories above.",
+  };
+  return {
+    ...Object.fromEntries(vocabulary.map((topic) => [topic, descriptions[topic] ?? topic])),
+    other: descriptions.other,
+    skip: "Skip this candidate because it is irrelevant, low-value, or not substantive news.",
+  };
+}
+
+// Translates the ranking task into one bounded choice question per candidate
+// for Cloudflare's Clef decision model. Candidate text is passed as state so
+// the same prompt-injection framing as the chat prompt applies to the data.
+export function buildClefRankPayload(
+  interests: string,
+  candidates: Candidate[],
+  topicVocabulary: readonly string[],
+  selectedTitles: readonly string[] = [],
+): ClefRankPayload {
+  const vocabulary = topicVocabulary.length > 0 ? topicVocabulary : ["other"];
+  const criteria = clefTopicCriteria(vocabulary);
+  const questions: Record<string, unknown> = {};
+  const keys = candidates.map((candidate, index) => {
+    const decision = `candidate_${index + 1}`;
+    questions[decision] = {
+      type: "choice",
+      instructions:
+        `Choose one topic if candidate ${candidate.id} is a worthwhile, substantive item for this personal technology and science feed. Skip shopping guides, product roundups, and weak speculation.` +
+        (selectedTitles.length
+          ? ` Skip candidates that duplicate these already selected stories: ${
+            JSON.stringify(selectedTitles)
+          }.`
+          : ""),
+      criteria,
+    };
+    return { decision, id: candidate.id };
+  });
+  const state = JSON.stringify({
+    interests,
+    ...(selectedTitles.length ? { alreadySelectedTitles: selectedTitles } : {}),
+    candidates: candidates.map(({ id, discoverySource, title, snippet }) => ({
+      id,
+      source: discoverySource,
+      title,
+      snippet,
+    })),
+  });
+  return { state, questions, keys };
+}
+
+function clefAnswerScore(value: unknown, vocabulary: readonly string[]): number | null {
+  const answer = record(value);
+  const probabilities = record(answer.probabilities);
+  const topicProbabilities = vocabulary.map((topic) => numeric(probabilities[topic]))
+    .filter((score): score is number => score !== null);
+  if (topicProbabilities.length) return topicProbabilities.reduce((sum, score) => sum + score, 0);
+  if (answer.choice === "skip") {
+    const confidence = numeric(answer.confidence);
+    return confidence === null ? 0 : 1 - confidence;
+  }
+  if (typeof answer.choice === "string" && vocabulary.includes(answer.choice)) {
+    return numeric(answer.confidence) ?? 1;
+  }
+  return null;
+}
+
+function clefAnswerTopic(value: unknown, vocabulary: readonly string[]): string {
+  const answer = record(value);
+  if (answer.choice === "skip") return "other";
+  if (typeof answer.choice === "string" && vocabulary.includes(answer.choice)) return answer.choice;
+  const probabilities = record(answer.probabilities);
+  let best = "other";
+  let bestScore = -1;
+  for (const topic of vocabulary) {
+    const score = numeric(probabilities[topic]);
+    if (score !== null && score > bestScore) {
+      best = topic;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+function parseClefResultPayload(raw: unknown): Record<string, unknown> | null {
+  const normalized = normalizeAiChatResponse(raw);
+  const parsed = normalized.parsed ??
+    (() => {
+      if (!normalized.text) return null;
+      try {
+        return JSON.parse(stripJsonFences(normalized.text));
+      } catch {
+        return null;
+      }
+    })();
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  return parsed as Record<string, unknown>;
+}
+
+// Requires one valid decision for every candidate in the batch. Any missing
+// or malformed answer invalidates the whole batch so rankCandidates can retry
+// and fall back deterministically instead of ranking an incomplete pool.
+export function parseClefRankPayload(
+  raw: unknown,
+  keys: ClefRankPayload["keys"],
+  vocabulary: readonly string[],
+): ClefRankDecision[] | null {
+  const payload = parseClefResultPayload(raw);
+  const answers = record(payload?.answers);
+  if (!payload || Object.keys(answers).length < keys.length) return null;
+  const rows: ClefRankDecision[] = [];
+  for (const [index, key] of keys.entries()) {
+    const answer = answers[key.decision];
+    if (!answer || typeof answer !== "object" || Array.isArray(answer)) return null;
+    const answerRecord = record(answer);
+    const choice = typeof answerRecord.choice === "string" ? answerRecord.choice : null;
+    const score = clefAnswerScore(answerRecord, vocabulary);
+    if (choice === null || score === null) return null;
+    if (choice === "skip") continue;
+    rows.push({
+      id: key.id,
+      topic: clefAnswerTopic(answerRecord, vocabulary),
+      score,
+      index,
+    });
+  }
+  return rows;
 }
 
 export interface RankPrompts {
@@ -515,14 +678,49 @@ export async function rankCandidates(
 
   const pickCount = parseAgentDailyPicks(env.AGENT_DAILY_PICKS);
   const recentTitles = await loadRankingRecentTitles(env.DB, now);
-  const model = resolveChatModel(env.RANK_MODEL?.trim() || env.SUMMARY_MODEL);
+  const configuredModel = env.RANK_MODEL?.trim() || env.SUMMARY_MODEL;
+  const useClefFlash = configuredModel?.trim() === CLEF_FLASH_RANKER_MODEL;
+  const model = resolveChatModel(configuredModel);
   const prompts = buildRankPrompts(interests, candidates, sources, pickCount);
+  async function requestClefRanking(
+    pool: Candidate[],
+    maxItems: number,
+    selectedTitles: readonly string[] = [],
+  ): Promise<RankedItem[] | null> {
+    const vocabulary = prompts.topicVocabulary.length > 0 ? prompts.topicVocabulary : ["other"];
+    const rows: ClefRankDecision[] = [];
+    for (let offset = 0; offset < pool.length; offset += CLEF_RANK_BATCH_SIZE) {
+      const batch = pool.slice(offset, offset + CLEF_RANK_BATCH_SIZE);
+      const payload = buildClefRankPayload(interests, batch, vocabulary, selectedTitles);
+      try {
+        const result = await withTimeout(
+          env.AI.run(CLEF_FLASH_RANKER_MODEL, {
+            model: CLEF_FLASH_REQUEST_MODEL,
+            state: payload.state,
+            questions: payload.questions,
+          }),
+          SUMMARIZE_CALL_TIMEOUT_MS,
+          "ranking timed out",
+        );
+        const parsed = parseClefRankPayload(result, payload.keys, vocabulary);
+        if (!parsed) return null;
+        rows.push(...parsed.map((row) => ({ ...row, index: offset + row.index })));
+      } catch {
+        return null;
+      }
+    }
+    rows.sort((a, b) => b.score - a.score || a.index - b.index);
+    const ranked = rows.slice(0, maxItems).map(({ id, topic }) => ({ id, topic }));
+    return ranked.length > 0 ? ranked : null;
+  }
   async function requestRanking(
     prompt: Pick<RankPrompts, "system" | "user" | "maxItems">,
     pool: Candidate[],
     maxTokens: number,
     metadata: Record<string, string | number>,
+    selectedTitles: readonly string[] = [],
   ): Promise<RankedItem[] | null> {
+    if (useClefFlash) return requestClefRanking(pool, prompt.maxItems, selectedTitles);
     try {
       const response = await withTimeout(
         requestGatewayText(env, "ranking", model, prompt.system, prompt.user, maxTokens, metadata),
@@ -575,6 +773,7 @@ export async function rankCandidates(
         remaining,
         RANK_BACKFILL_MAX_TOKENS,
         { attempt: 1, phase: "backfill" },
+        selectedTitles,
       )
       : null;
     const final = selectPicks(ranked, candidates, config, pickCount, recentTitles, {

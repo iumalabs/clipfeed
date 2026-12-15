@@ -18,8 +18,8 @@ preview_urls = false
 # Use an authenticated Gateway with Unified Billing and no provider keys.
 CF_AI_GATEWAY_ID = "default"
 DAILY_SUMMARY_LIMIT = 80
-# Ranking is independent of the summary route.
-RANK_MODEL = "anthropic/claude-haiku-4.5"
+# Ranking is independent of the summary route. Clef Flash uses Workers AI Standard billing.
+RANK_MODEL = "@cf/cloudflare/clef-flash"
 TURNSTILE_SITE_KEY = "0x4AAAAAAD5FSIrh2Xu_PuNh"
 PUBLIC_BASE_URL = "https://clipfeed.iuma.dev"
 # Shown as a GitHub icon link in the header and the footer's license link

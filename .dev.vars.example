@@ -8,7 +8,7 @@
 # CF_AI_GATEWAY_ID=default
 
 # Optional local overrides of the [vars] defaults in wrangler.toml.
-# RANK_MODEL=anthropic/claude-haiku-4.5
+# RANK_MODEL=@cf/cloudflare/clef-flash
 # DAILY_SUMMARY_LIMIT=80
 # PENDING_TIMEOUT_MIN=12
 # QUEUE_WAIT_TIMEOUT_MIN=90
