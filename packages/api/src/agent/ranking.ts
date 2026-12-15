@@ -77,6 +77,60 @@ export function parseAgentDailyPicks(raw: string | undefined): number {
   return Math.round(n);
 }
 
+// Dedicated Hacker News feed limit — independent of AGENT_DAILY_PICKS so
+// HN stories the main ranker doesn't choose are still summarized for the
+// HN-only view. 0 disables the dedicated HN selection entirely; the upper
+// bound matches fetchHackerNewsCandidates's STORY_COUNT.
+export const DEFAULT_AGENT_HN_DAILY_PICKS = 10;
+const MIN_AGENT_HN_DAILY_PICKS = 0;
+const MAX_AGENT_HN_DAILY_PICKS = 30;
+export const HACKER_NEWS_SOURCE_ID = "hn";
+
+export function parseAgentHnDailyPicks(raw: string | undefined): number {
+  const trimmed = (raw ?? "").trim();
+  if (trimmed === "") return DEFAULT_AGENT_HN_DAILY_PICKS;
+  const n = Number(trimmed);
+  if (
+    !Number.isFinite(n) || n < MIN_AGENT_HN_DAILY_PICKS || n > MAX_AGENT_HN_DAILY_PICKS
+  ) {
+    console.warn(JSON.stringify({
+      event: "agent_hn_daily_picks_invalid",
+      raw: trimmed,
+      fallback: DEFAULT_AGENT_HN_DAILY_PICKS,
+    }));
+    return DEFAULT_AGENT_HN_DAILY_PICKS;
+  }
+  return Math.round(n);
+}
+
+// Selects Hacker News candidates for the dedicated HN feed without asking
+// the main ranker — candidates are already newest-first (buildCandidatePool)
+// and pool-deduped, so this just takes the first `pickCount` that don't
+// duplicate a story already selected by the main feed (or an earlier HN
+// pick). Keeps the HN quota accounting separate from AGENT_DAILY_PICKS.
+export function selectHackerNewsPicks(
+  candidates: Candidate[],
+  pickCount: number,
+  excludedTitles: readonly string[] = [],
+  sourceId: string = HACKER_NEWS_SOURCE_ID,
+): string[] {
+  if (pickCount <= 0) return [];
+  const keptTitles: string[] = [...excludedTitles];
+  const picks: string[] = [];
+  for (const candidate of candidates) {
+    if (picks.length >= pickCount) break;
+    if (candidate.sourceId !== sourceId) continue;
+    if (
+      keptTitles.some((title) =>
+        titleSimilarity(title, candidate.title) >= STORY_SIMILARITY_THRESHOLD
+      )
+    ) continue;
+    keptTitles.push(candidate.title);
+    picks.push(candidate.id);
+  }
+  return picks;
+}
+
 function buildRankSystemPrompt(
   pickCount: number,
   maxItems: number,

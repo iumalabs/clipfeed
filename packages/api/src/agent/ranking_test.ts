@@ -6,11 +6,14 @@ import {
   type CurationSelectionConfig,
   dedupStories,
   DEFAULT_AGENT_DAILY_PICKS,
+  DEFAULT_AGENT_HN_DAILY_PICKS,
   enforceRankingDiversity,
   fallbackPicks,
   parseAgentDailyPicks,
+  parseAgentHnDailyPicks,
   rankCandidates,
   type RankedItem,
+  selectHackerNewsPicks,
   selectPicks,
 } from "./ranking.ts";
 import type { Candidate } from "./agent-types.ts";
@@ -354,6 +357,48 @@ Deno.test("parseAgentDailyPicks: non-numeric, below-min, and above-max all fall 
   } finally {
     console.warn = original;
   }
+});
+
+// --- Dedicated Hacker News selection / parsing ---
+
+Deno.test("parseAgentHnDailyPicks: defaults and accepts the 0-30 range, warns on invalid", () => {
+  const original = console.warn;
+  let warnCount = 0;
+  console.warn = () => {
+    warnCount += 1;
+  };
+  try {
+    assertEquals(parseAgentHnDailyPicks(undefined), DEFAULT_AGENT_HN_DAILY_PICKS);
+    assertEquals(parseAgentHnDailyPicks(""), DEFAULT_AGENT_HN_DAILY_PICKS);
+    assertEquals(parseAgentHnDailyPicks("0"), 0);
+    assertEquals(parseAgentHnDailyPicks("30"), 30);
+    assertEquals(parseAgentHnDailyPicks("7"), 7);
+    assertEquals(warnCount, 0);
+    assertEquals(parseAgentHnDailyPicks("-1"), DEFAULT_AGENT_HN_DAILY_PICKS);
+    assertEquals(parseAgentHnDailyPicks("31"), DEFAULT_AGENT_HN_DAILY_PICKS);
+    assertEquals(parseAgentHnDailyPicks("nope"), DEFAULT_AGENT_HN_DAILY_PICKS);
+    assertEquals(warnCount, 3);
+  } finally {
+    console.warn = original;
+  }
+});
+
+Deno.test("selectHackerNewsPicks: picks only HN candidates up to its own limit, skipping excluded/main duplicates", () => {
+  const candidates = [
+    makeCandidate({ id: "hn-1", sourceId: "hn", title: "Quokka discovery" }),
+    makeCandidate({ id: "rss-1", sourceId: "arstechnica", title: "Tundra analysis" }),
+    makeCandidate({ id: "hn-2", sourceId: "hn", title: "Narwhal update" }),
+    makeCandidate({ id: "hn-3", sourceId: "hn", title: "Quokka discovery" }),
+    makeCandidate({ id: "hn-4", sourceId: "hn", title: "Marimba launch" }),
+    makeCandidate({ id: "hn-5", sourceId: "hn", title: "Obelisk report" }),
+  ];
+  const picks = selectHackerNewsPicks(
+    candidates,
+    3,
+    ["Marimba launch"],
+  );
+  assertEquals(picks, ["hn-1", "hn-2", "hn-5"]);
+  assertEquals(selectHackerNewsPicks(candidates, 0), []);
 });
 
 // --- rankCandidates: empty pool / labeled parse contract ---

@@ -10,6 +10,8 @@ export interface HeaderProps {
   onLangChange: (lang: Lang) => void;
   theme: Theme;
   onThemeToggle: () => void;
+  hnFeedActive: boolean;
+  onHnFeedClick: () => void;
   searchValue: string;
   onSearchChange: (value: string) => void;
   onSearchClear: () => void;
@@ -40,6 +42,8 @@ export function Header(
     onLangChange,
     theme,
     onThemeToggle,
+    hnFeedActive,
+    onHnFeedClick,
     searchValue,
     onSearchChange,
     onSearchClear,
@@ -86,6 +90,16 @@ export function Header(
             <rect y="8" width="24" height="8" fill="#FFD700" />
           </g>
         </svg>
+
+        <button
+          type="button"
+          class={`feed-tab${hnFeedActive ? " feed-tab--active" : ""}`}
+          aria-pressed={hnFeedActive}
+          aria-label={dict.hnFeedAria}
+          onClick={onHnFeedClick}
+        >
+          {dict.hnFeedLabel}
+        </button>
 
         <div class="search-field">
           <input

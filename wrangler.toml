@@ -77,6 +77,10 @@ PUBLISH_MAX_PER_DAY = "25"
 # (1-20, else this default with a warning) — see docs/scraping-agent.md "Daily scraping
 # agent".
 AGENT_DAILY_PICKS = "15"
+# Dedicated Hacker News feed: how many HN stories per run are saved for the
+# HN-only feed independently of AGENT_DAILY_PICKS (0 disables, 1-30, default
+# 10). See docs/scraping-agent.md "Daily scraping agent".
+AGENT_HN_DAILY_PICKS = "10"
 # How much summary you want to read: the target TOTAL body length in
 # characters (all paragraphs, per language). Prompt and validation both
 # derive their numbers from this one setting (see summarize.ts's

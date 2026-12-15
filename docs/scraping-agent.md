@@ -18,6 +18,21 @@ how many summarization slots the agent itself spends every run — see
 [Self-healing failures](#self-healing-failures) below for the `DAILY_SUMMARY_LIMIT` budget
 arithmetic this feeds into.
 
+## Dedicated Hacker News feed
+
+Hacker News contributes more stories than the main feed's `AGENT_DAILY_PICKS` budget can include, so
+HN candidates are selected separately into the dedicated **Hacker News** feed (the header tab
+filters the SPA by the `hn` tag). The main ranker only considers non-HN sources, and every HN
+candidate is picked without an LLM ranking pass (newest-first, after the normal pool dedupe and
+excluding titles that duplicate a main-feed pick), up to **`AGENT_HN_DAILY_PICKS`** per run.
+
+`AGENT_HN_DAILY_PICKS` is independent of `AGENT_DAILY_PICKS` ([vars] in `wrangler.toml`, shipped
+default `10`, valid range `0`–`30`, code fallback `10` if unset/invalid, `0` disables the dedicated
+HN selection). Articles saved for the HN feed keep the normal `hn` tag and go through the same fetch
+→ extract → summarize → faithfulness pipeline, so the feed renders the same Russian TL;DR, takeaways
+and original-article link as the rest of ClipFeed. Existing `hn`-tagged rows remain readable through
+the tab regardless of when they were saved.
+
 ## Sources (`packages/api/sources.json`)
 
 Fork-editable, not a `[vars]` setting — it's a small JSON array committed to the repo, since a list

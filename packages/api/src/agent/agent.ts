@@ -2,7 +2,12 @@ import "../env.d.ts";
 import type { Candidate, SourceConfig } from "./agent-types.ts";
 import { fetchAllCandidates, SOURCES } from "./sources.ts";
 import { buildConfiguredCandidatePool } from "./agent-pool.ts";
-import { rankCandidates } from "./ranking.ts";
+import {
+  HACKER_NEWS_SOURCE_ID,
+  parseAgentHnDailyPicks,
+  rankCandidates,
+  selectHackerNewsPicks,
+} from "./ranking.ts";
 import { findArticleIdByUrl, insertPendingArticle } from "../articles/db.ts";
 import { enqueueArticleJob } from "../pipeline/queue.ts";
 import { sourceFromUrl } from "../articles/validation.ts";
@@ -80,18 +85,44 @@ export async function runAgentJob(
   }
 
   const rankStart = performance.now();
-  const pickedIds = await rankCandidates(env, env.INTEREST_TOPICS, pool, sources);
-  const poolById = new Map(pool.map((c) => [c.id, c]));
-  const orderedPicks = pickedIds
+  // Hacker News has its own feed and its own AGENT_HN_DAILY_PICKS quota, so
+  // it is selected separately instead of competing for the main feed's
+  // AGENT_DAILY_PICKS slots. Main ranking still only sees non-HN candidates,
+  // keeping each feed's limit accounting independent.
+  const mainPool = pool.filter((c) => c.sourceId !== HACKER_NEWS_SOURCE_ID);
+  const hnPool = pool.filter((c) => c.sourceId === HACKER_NEWS_SOURCE_ID);
+  const pickedIds = mainPool.length > 0
+    ? await rankCandidates(env, env.INTEREST_TOPICS, mainPool, sources)
+    : [];
+  const poolById = new Map(mainPool.map((c) => [c.id, c]));
+  const orderedMainPicks = pickedIds
     .map((id) => poolById.get(id))
+    .filter((c): c is Candidate => c !== undefined);
+  const hnLimit = parseAgentHnDailyPicks(env.AGENT_HN_DAILY_PICKS);
+  const hnPickIds = selectHackerNewsPicks(
+    hnPool,
+    hnLimit,
+    orderedMainPicks.map((c) => c.title),
+  );
+  const hnById = new Map(hnPool.map((c) => [c.id, c]));
+  const orderedHnPicks = hnPickIds
+    .map((id) => hnById.get(id))
     .filter((c): c is Candidate => c !== undefined);
   logAgentStage("rank", {
     duration_ms: Math.round(performance.now() - rankStart),
-    picks: orderedPicks.map((c) => ({ id: c.id, source: c.sourceId })),
+    picks: orderedMainPicks.map((c) => ({ id: c.id, source: c.sourceId })),
+    hn_picks: orderedHnPicks.map((c) => ({ id: c.id, source: c.sourceId })),
+    hn_limit: hnLimit,
   });
 
+  const orderedPicks = [
+    ...orderedMainPicks.map((candidate) => ({ candidate, feed: "main" as const })),
+    ...orderedHnPicks.map((candidate) => ({ candidate, feed: "hn" as const })),
+  ];
   let picksRun = 0;
-  for (const pick of orderedPicks) {
+  let mainPicksRun = 0;
+  let hnPicksRun = 0;
+  for (const { candidate: pick, feed } of orderedPicks) {
     // Idempotency backstop: buildCandidatePool already excludes URLs that
     // exist in D1 as of the pool query, but re-check right before insert in
     // case of same-run duplicates (two picks canonicalizing to one URL
@@ -130,11 +161,15 @@ export async function runAgentJob(
     // quickly, matching the "fetch+rank only" goal for this job's own runtime.
     await enqueueArticleJob(env, undefined, { kind: "process", articleId: id });
     picksRun += 1;
+    if (feed === "hn") hnPicksRun += 1;
+    else mainPicksRun += 1;
   }
 
   logAgentStage("done", {
     duration_ms: Math.round(performance.now() - runStart),
     picks_run: picksRun,
+    main_picks_run: mainPicksRun,
+    hn_picks_run: hnPicksRun,
   });
   await recordRunCompletion(env, startedAt, picksRun, trigger);
 }
