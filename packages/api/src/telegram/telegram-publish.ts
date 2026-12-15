@@ -155,20 +155,23 @@ export function isPublishEnabled(raw: string | undefined): boolean {
 // immediate publish (see publishArticleNow) is deliberately exempt, see its
 // own doc comment.
 export const DEFAULT_PUBLISH_MAX_PER_DAY = 20;
+// Dedicated Hacker News Telegram stream cap: separate from the general
+// PUBLISH_MAX_PER_DAY counter so HN posts never consume the general budget
+// (and vice versa). 0 disables HN drip publishing.
+export const DEFAULT_PUBLISH_HN_MAX_PER_DAY = 15;
 
-function parsePublishMaxPerDay(raw: string | undefined): number {
+function parsePublishMaxPerDay(
+  raw: string | undefined,
+  fallback: number = DEFAULT_PUBLISH_MAX_PER_DAY,
+  event: string = "publish_max_per_day_invalid",
+  allowZero = false,
+): number {
   const trimmed = (raw ?? "").trim();
-  if (trimmed === "") return DEFAULT_PUBLISH_MAX_PER_DAY;
+  if (trimmed === "") return fallback;
   const n = Number(trimmed);
-  if (!Number.isInteger(n) || n <= 0) {
-    console.warn(
-      JSON.stringify({
-        event: "publish_max_per_day_invalid",
-        raw: trimmed,
-        fallback: DEFAULT_PUBLISH_MAX_PER_DAY,
-      }),
-    );
-    return DEFAULT_PUBLISH_MAX_PER_DAY;
+  if (!Number.isInteger(n) || n < (allowZero ? 0 : 1)) {
+    console.warn(JSON.stringify({ event, raw: trimmed, fallback }));
+    return fallback;
   }
   return n;
 }
@@ -180,13 +183,19 @@ const PUBLISH_COUNT_TTL_SECONDS = 48 * 60 * 60;
 
 // Keyed off `nowMs` (the publish attempt's own time, not the real wall
 // clock) so the cap is scoped to the correct UTC calendar day even under
-// test with an injected time.
-function publishCountKey(nowMs: number): string {
-  return `published:${new Date(nowMs).toISOString().slice(0, 10)}`;
+// test with an injected time. The HN stream uses a distinct key so its
+// daily counter is completely independent of the general one.
+function publishCountKey(nowMs: number, stream: "general" | "hn" = "general"): string {
+  const prefix = stream === "hn" ? "published-hn" : "published";
+  return `${prefix}:${new Date(nowMs).toISOString().slice(0, 10)}`;
 }
 
-async function readPublishCountToday(cache: KVNamespace, nowMs: number): Promise<number> {
-  const raw = await cache.get(publishCountKey(nowMs));
+async function readPublishCountToday(
+  cache: KVNamespace,
+  nowMs: number,
+  stream: "general" | "hn" = "general",
+): Promise<number> {
+  const raw = await cache.get(publishCountKey(nowMs, stream));
   if (!raw) return 0;
   const n = Number(raw);
   return Number.isFinite(n) && n >= 0 ? n : 0;
@@ -196,8 +205,9 @@ async function incrementPublishCount(
   cache: KVNamespace,
   nowMs: number,
   countBefore: number,
+  stream: "general" | "hn" = "general",
 ): Promise<void> {
-  await cache.put(publishCountKey(nowMs), String(countBefore + 1), {
+  await cache.put(publishCountKey(nowMs, stream), String(countBefore + 1), {
     expirationTtl: PUBLISH_COUNT_TTL_SECONDS,
   });
 }
@@ -219,34 +229,47 @@ export type PublishOutcome =
 // skip never touches the daily cap: it never reaches Telegram, so it can't
 // contribute to flooding the channel.
 //
-// countsAgainstCap=false (publishArticleNow's manual path) skips both the
-// cap check and the counter increment entirely — a manually-added article
-// is the owner explicitly choosing to post this one right now, not the
-// drip queue's automated flow, so it neither waits on nor eats into
-// PUBLISH_MAX_PER_DAY's budget for the rest of the day.
+// stream="manual" (publishArticleNow's manual path) skips both the cap
+// check and the counter increment entirely — a manually-added article is
+// the owner explicitly choosing to post this one right now, not the drip
+// queue's automated flow, so it neither waits on nor eats into either
+// stream's daily budget for the rest of the day.
 async function publishCandidate(
   env: Env,
   config: TelegramConfig,
   candidate: PublishCandidate,
   nowMs: number,
-  countsAgainstCap: boolean = true,
+  stream: PublishStream | "manual" = "general",
 ): Promise<PublishOutcome> {
   const now = new Date(nowMs).toISOString();
 
   if (candidate.faithfulness_verdict === "fail") {
     console.warn(
-      JSON.stringify({ event: "telegram_publish_skip_unfaithful", articleId: candidate.id }),
+      JSON.stringify({
+        event: "telegram_publish_skip_unfaithful",
+        articleId: candidate.id,
+        stream,
+      }),
     );
     await markTelegramPublished(env.DB, candidate.id, now);
     return { kind: "skipped-unfaithful", articleId: candidate.id };
   }
 
   let countToday = 0;
-  if (countsAgainstCap) {
-    const maxPerDay = parsePublishMaxPerDay(env.PUBLISH_MAX_PER_DAY);
-    countToday = await readPublishCountToday(env.CACHE, nowMs);
+  if (stream !== "manual") {
+    const maxPerDay = stream === "hn"
+      ? parsePublishMaxPerDay(
+        env.PUBLISH_HN_MAX_PER_DAY,
+        DEFAULT_PUBLISH_HN_MAX_PER_DAY,
+        "publish_hn_max_per_day_invalid",
+        true,
+      )
+      : parsePublishMaxPerDay(env.PUBLISH_MAX_PER_DAY);
+    countToday = await readPublishCountToday(env.CACHE, nowMs, stream);
     if (countToday >= maxPerDay) {
-      console.warn(JSON.stringify({ event: "publish_cap_reached", maxPerDay }));
+      console.warn(
+        JSON.stringify({ event: "publish_cap_reached", maxPerDay, stream }),
+      );
       return { kind: "cap-reached", maxPerDay };
     }
   }
@@ -303,27 +326,35 @@ async function publishCandidate(
   }
 
   await markTelegramPublished(env.DB, candidate.id, now);
-  if (countsAgainstCap) {
-    await incrementPublishCount(env.CACHE, nowMs, countToday);
+  if (stream !== "manual") {
+    await incrementPublishCount(env.CACHE, nowMs, countToday, stream);
   }
   return { kind: "published", articleId: candidate.id };
 }
 
+export type PublishStream = "general" | "hn";
+
 // The drip queue's own "advance by one" step — looks up whichever ready,
-// unpublished, today-added article is oldest, then delegates to
-// publishCandidate above. Used by BOTH the hourly cron job (gated by
-// window/enabled, see runPublishJob below) and the owner-only /publish
-// command (which forces it immediately, ignoring the window — but NOT the
-// cap, see §4).
+// unpublished, today-added article is oldest in the requested stream
+// (non-HN for the general queue, tag hn for the HN queue), then delegates
+// to publishCandidate above. Used by BOTH the cron job (which calls both
+// streams independently, gated by window/enabled, see runPublishJob below)
+// and the owner-only /publish command (which forces the general stream
+// immediately, ignoring the window — but NOT the cap, see §4).
 export async function publishNextArticle(
   env: Env,
   config: TelegramConfig,
   nowMs: number = Date.now(),
+  stream: PublishStream = "general",
 ): Promise<PublishOutcome> {
   const since = utcDayStartIso(nowMs);
-  const candidate = await getNextPublishCandidate(env.DB, since);
+  const candidate = await getNextPublishCandidate(
+    env.DB,
+    since,
+    stream === "hn" ? "hn" : "non-hn",
+  );
   if (!candidate) return { kind: "empty" };
-  return await publishCandidate(env, config, candidate, nowMs);
+  return await publishCandidate(env, config, candidate, nowMs, stream);
 }
 
 // Task 66: publishes ONE specific article right now, for the "manually-added
@@ -334,10 +365,10 @@ export async function publishNextArticle(
 // non-archived, telegram_published_at IS NULL) make this naturally
 // idempotent: a resummarize of an already-published article is a silent
 // {kind: "empty"} here, never a duplicate post. Deliberately exempt from
-// PUBLISH_MAX_PER_DAY (countsAgainstCap=false): the owner explicitly chose
-// to save and post this one article right now, so it neither gets blocked
-// by an already-exhausted drip cap nor eats into the budget the drip queue
-// needs for the rest of the day.
+// PUBLISH_MAX_PER_DAY and PUBLISH_HN_MAX_PER_DAY (stream="manual"): the
+// owner explicitly chose to save and post this one article right now, so it
+// neither gets blocked by an already-exhausted drip cap nor eats into the
+// budget either drip queue needs for the rest of the day.
 export async function publishArticleNow(
   env: Env,
   config: TelegramConfig,
@@ -346,7 +377,7 @@ export async function publishArticleNow(
 ): Promise<PublishOutcome> {
   const candidate = await getPublishCandidateById(env.DB, articleId);
   if (!candidate) return { kind: "empty" };
-  return await publishCandidate(env, config, candidate, nowMs, false);
+  return await publishCandidate(env, config, candidate, nowMs, "manual");
 }
 
 // Called by the hourly cron (see scheduled.ts, which passes the tick's own
@@ -383,9 +414,16 @@ export async function runPublishJob(env: Env, nowMs: number = Date.now()): Promi
     return;
   }
 
-  try {
-    await publishNextArticle(env, config, nowMs);
-  } catch (err) {
-    console.error(JSON.stringify({ event: "telegram_publish_job_failed", error: String(err) }));
+  // Two independent queues: one post from the general stream and one from
+  // the HN stream per tick, each with its own daily cap. A failure/skip in
+  // one stream must never prevent the other from publishing.
+  for (const stream of ["general", "hn"] as const) {
+    try {
+      await publishNextArticle(env, config, nowMs, stream);
+    } catch (err) {
+      console.error(
+        JSON.stringify({ event: "telegram_publish_job_failed", stream, error: String(err) }),
+      );
+    }
   }
 }

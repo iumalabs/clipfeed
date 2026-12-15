@@ -577,10 +577,15 @@ export class FakeD1 implements D1Database {
       )
     ) {
       const since = values[0] as string;
+      const hnOnly = sql.includes(`tags LIKE '%"hn"%'`);
+      const nonHn = sql.includes("NOT LIKE");
+      const isHnRow = (row: Record<string, unknown>) =>
+        typeof row.tags === "string" && row.tags.includes('"hn"');
       return this.rows
         .filter((r) =>
           r.status === "ready" && r.archived === 0 && r.telegram_published_at === null &&
-          (r.added_at as string) >= since
+          (r.added_at as string) >= since &&
+          (!hnOnly || isHnRow(r)) && (!nonHn || !isHnRow(r))
         )
         .sort((a, b) => (a.added_at as string).localeCompare(b.added_at as string))
         .slice(0, 20)

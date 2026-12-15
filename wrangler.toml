@@ -48,7 +48,8 @@ AGENT_HOUR_UTC_2 = "17"
 AUTOBLOCK_THRESHOLD = "3"
 AUTOBLOCK_TTL_DAYS = "60"
 # Telegram drip publishing (see docs/telegram.md "Telegram bot" — replaces the old
-# once-daily digest with one standalone post per tick, every 30 minutes).
+# once-daily digest with up to two standalone posts per tick — one general and
+# one HN — every 30 minutes).
 # TELEGRAM_CHANNEL_ID
 # empty means posts go to the owner's own DM (TELEGRAM_OWNER_CHAT_ID)
 # instead of a channel — set it (e.g. "@your_channel" or "-100...") once
@@ -57,9 +58,13 @@ AUTOBLOCK_TTL_DAYS = "60"
 # is the on/off switch (only the literal "false" disables it). The drip only
 # ever selects the current UTC day's articles (Task 37) — PUBLISH_MAX_PER_DAY
 # caps how many of those are actually sent per UTC day, as a flood guard
-# against the scraping agent producing more than one batch in a day. A
-# manually-added article's immediate publish (Task 66) is exempt from this
-# cap entirely — see telegram-publish.ts's publishArticleNow doc comment.
+# against the scraping agent producing more than one batch in a day.
+# PUBLISH_HN_MAX_PER_DAY is the separate daily cap for HN-tagged articles
+# (their own queue and KV counter; not counted against PUBLISH_MAX_PER_DAY,
+# 0 disables HN drip publishing). Each tick can publish one general and one
+# HN post independently. A manually-added article's immediate publish
+# (Task 66) is exempt from both caps — see telegram-publish.ts's
+# publishArticleNow doc comment.
 TELEGRAM_CHANNEL_ID = "@clipfeedchannel"
 # Task 56: the public https://t.me/<name> link for HUMANS to subscribe —
 # distinct from TELEGRAM_CHANNEL_ID above, which is the internal id the
@@ -73,6 +78,7 @@ PUBLISH_START_HOUR_UTC = "2"
 PUBLISH_END_HOUR_UTC = "18"
 PUBLISH_ENABLED = "true"
 PUBLISH_MAX_PER_DAY = "25"
+PUBLISH_HN_MAX_PER_DAY = "15"
 # How many candidates the agent saves per run. String, parsed defensively
 # (1-20, else this default with a warning) — see docs/scraping-agent.md "Daily scraping
 # agent".
@@ -190,8 +196,9 @@ bucket_name = "clipfeed-images"
 #   - The Telegram drip publish job (see docs/telegram.md "Telegram bot") runs on
 #     EVERY tick, gated by its own PUBLISH_START_HOUR_UTC/
 #     PUBLISH_END_HOUR_UTC window + PUBLISH_ENABLED above rather than a
-#     single dispatch hour — it publishes at most one article per tick,
-#     across the whole window, replacing the old once-daily digest cron.
+#     single dispatch hour — it publishes at most one article per stream
+#     (general + HN) per tick across the whole window, replacing the old
+#     once-daily digest cron.
 # Always UTC, unaffected by your own timezone.
 [triggers]
 crons = ["*/30 * * * *"]
