@@ -6,23 +6,38 @@ import {
   buildUserMessage,
   correctiveValidationMessage,
   DEFAULT_STRICT_SPEC,
-  parseEnglishJsonWithDiagnostics,
-  parseSummaryJsonWithDiagnostics,
   SUMMARIZE_CALL_TIMEOUT_MS,
-  validateEnglishFields,
-  validateSummary,
 } from "../../packages/api/src/pipeline/summarize.ts";
-import { type EvalArticle, type EvalDataset, sha256 } from "./dataset.ts";
-import { type ModelReply, models } from "./providers.ts";
+import {
+  type EvalDataset as GenericEvalDataset,
+  type Metrics,
+  runSuite,
+  type SuiteCaseResult as SuiteCaseResultShape,
+  type SuiteRun,
+} from "../../packages/eval/src/mod.ts";
+import { type EvalDataset, sha256 } from "./dataset.ts";
+import { type ModelReply as LegacyModelReply, models } from "./providers.ts";
+import {
+  createSummaryVariants,
+  type SummaryCase,
+  type SummaryOutput,
+  summarySuite,
+  toSummaryDataset,
+} from "./summary-suite.ts";
 
 export type Language = "ru" | "en";
 type Model = typeof models[number];
-type Infer = (model: Model, system: string, user: string, budget: number) => Promise<ModelReply>;
-type Summary = { title: string; tldr: string; body: string[]; bullets: string[] };
+type Infer = (
+  model: Model,
+  system: string,
+  user: string,
+  budget: number,
+) => Promise<LegacyModelReply>;
+type Summary = SummaryOutput;
 
 export interface Attempt {
   elapsedMs: number;
-  reply?: ModelReply;
+  reply?: LegacyModelReply;
   violations?: string[];
   error?: string;
   summary?: Summary;
@@ -54,87 +69,68 @@ export const summaryReplayModelIds = ["anthropic/claude-haiku-5.5", "openai/gpt-
 export const summaryReplayRequestTimeoutMs = SUMMARIZE_CALL_TIMEOUT_MS;
 export const summaryReplayMaxArticles = 10;
 
-function parse(raw: string, language: Language): { summary?: Summary; violations?: string[] } {
-  if (language === "ru") {
-    const parsed = parseSummaryJsonWithDiagnostics(raw);
-    const validated = validateSummary(parsed.value, DEFAULT_STRICT_SPEC, parsed.diagnostics, false);
-    if (!validated.ok) return { violations: validated.violations };
-    const item = validated.value;
-    return {
-      summary: {
-        title: item.title_ru,
-        tldr: item.tldr_ru,
-        body: item.body_ru,
-        bullets: item.bullets_ru,
-      },
-    };
-  }
-  const parsed = parseEnglishJsonWithDiagnostics(raw);
-  const validated = validateEnglishFields(
-    parsed.value,
-    DEFAULT_STRICT_SPEC,
-    parsed.diagnostics,
-    false,
-  );
-  if (!validated.ok) return { violations: validated.violations };
-  const item = validated.value;
-  return {
-    summary: {
-      title: item.title_en,
-      tldr: item.tldr_en,
-      body: item.body_en,
-      bullets: item.bullets_en,
-    },
-  };
-}
-
-async function attempt(
-  infer: Infer,
-  model: Model,
-  language: Language,
-  user: string,
-  budget: number,
-): Promise<Attempt> {
-  const start = performance.now();
-  try {
-    const reply = await infer(model, systems[language], user, budget);
-    return {
-      elapsedMs: Math.round(performance.now() - start),
-      reply,
-      ...parse(reply.text, language),
-    };
-  } catch (error) {
-    return {
-      elapsedMs: Math.round(performance.now() - start),
-      error: error instanceof Error ? error.message : "Inference failed.",
-    };
-  }
-}
-
 const systems = {
   ru: buildSystemPrompt(DEFAULT_STRICT_SPEC),
   en: buildEnglishSystemPrompt(DEFAULT_STRICT_SPEC),
 };
 
-async function evaluateCase(
-  article: EvalArticle,
-  language: Language,
-  model: Model,
-  infer: Infer,
-  budget: number,
-  maxInputChars: number,
-): Promise<EvalCase> {
-  const input = article.text.slice(0, maxInputChars);
-  const user = language === "ru"
-    ? buildUserMessage(article.title, input)
-    : buildEnglishUserMessage(article.title, input);
-  const first = await attempt(infer, model, language, user, budget);
-  const attempts = [first];
-  if (first.violations?.length) {
-    const correction = correctiveValidationMessage(user, first.violations, DEFAULT_STRICT_SPEC);
-    attempts.push(await attempt(infer, model, language, correction, budget));
+function toLegacyAttempt(
+  attempt: SuiteCaseResultShape<SummaryCase, SummaryOutput, Metrics>["attempts"][number],
+): Attempt {
+  const legacy: Attempt = { elapsedMs: attempt.latencyMs };
+  if (attempt.rawOutput !== null) {
+    legacy.reply = {
+      text: attempt.rawOutput,
+      returnedModel: attempt.returnedModel,
+      inputTokens: attempt.usage.inputTokens,
+      outputTokens: attempt.usage.outputTokens,
+      estimatedUsd: attempt.cost.estimatedUsd,
+    };
   }
-  return { articleId: article.id, modelId: model.id, language, attempts };
+  if (attempt.violations.length) legacy.violations = attempt.violations;
+  if (attempt.error !== null) legacy.error = attempt.error;
+  if (attempt.output !== null) legacy.summary = attempt.output;
+  return legacy;
+}
+
+function toLegacyRun(
+  suiteRun: SuiteRun<SummaryCase, SummaryOutput, Metrics>,
+  sourceDataset: EvalDataset,
+  selectedModels: Model[],
+  options: {
+    tokenBudget: number;
+    maxInputChars: number;
+    recentReplay?: boolean;
+    promptSha256: string;
+  },
+): EvalRun {
+  const cases: EvalCase[] = suiteRun.cases.map((result) => {
+    const variant = suiteRun.variants.find((entry) => entry.id === result.variantId)!;
+    const language = variant.parameters.language as Language;
+    return {
+      articleId: result.caseId,
+      modelId: variant.model.id,
+      language,
+      attempts: result.attempts.map(toLegacyAttempt),
+    };
+  });
+  const run: EvalRun = {
+    version: 1,
+    createdAt: suiteRun.createdAt,
+    dataset: sourceDataset,
+    promptSha256: options.promptSha256,
+    tokenBudget: options.tokenBudget,
+    maxInputChars: options.maxInputChars,
+    inputCapAppliedTo:
+      sourceDataset.articles.filter((article) => article.text.length > options.maxInputChars)
+        .length,
+    models: selectedModels,
+    cases,
+    ...(options.recentReplay
+      ? { mode: "recent-summary-replay" as const, requestTimeoutMs: summaryReplayRequestTimeoutMs }
+      : {}),
+  };
+  return run;
 }
 
 export async function runEval(
@@ -160,51 +156,62 @@ export async function runEval(
   }
   const tokenBudget = options.recentReplay ? DEFAULT_STRICT_SPEC.maxTokens : 4096;
   const maxInputChars = options.recentReplay ? MAX_TEXT_CHARS : 24_000;
-  const report: EvalRun = {
-    version: 1,
-    createdAt: new Date().toISOString(),
-    dataset,
-    promptSha256: await sha256(
-      JSON.stringify({
-        systems,
-        user: buildUserMessage.toString(),
-        englishUser: buildEnglishUserMessage.toString(),
-        retry: correctiveValidationMessage.toString(),
-        spec: DEFAULT_STRICT_SPEC,
-        tokenBudget,
-        maxInputChars,
-      }),
-    ),
+  const promptSha256 = await sha256(
+    JSON.stringify({
+      systems,
+      user: buildUserMessage.toString(),
+      englishUser: buildEnglishUserMessage.toString(),
+      retry: correctiveValidationMessage.toString(),
+      spec: DEFAULT_STRICT_SPEC,
+      tokenBudget,
+      maxInputChars,
+    }),
+  );
+  const variants = await createSummaryVariants(modelIds, languages, {
+    recentReplay: options.recentReplay,
+  });
+  const genericDataset: GenericEvalDataset<
+    SummaryCase["input"],
+    SummaryCase["reference"],
+    SummaryCase["criteria"]
+  > = toSummaryDataset(dataset);
+  const selectedById = new Map(selected.map((model) => [model.id, model]));
+  const onCase = options.onCase
+    ? (result: SuiteCaseResultShape<SummaryCase, SummaryOutput, Metrics>) => {
+      const variant = variants.find((entry) => entry.id === result.variantId)!;
+      options.onCase!({
+        articleId: result.caseId,
+        modelId: variant.model.id,
+        language: variant.parameters.language as Language,
+        attempts: result.attempts.map(toLegacyAttempt),
+      });
+    }
+    : undefined;
+  const suiteRun = await runSuite({
+    suite: summarySuite,
+    dataset: genericDataset,
+    variants,
+    baselineVariantId: variants[0].id,
+    invoke: async (request) => {
+      const model = selectedById.get(request.model.id);
+      if (!model) throw new Error(`Unknown model ${request.model.id}.`);
+      const reply = await infer(model, request.system, request.user, request.maxTokens);
+      return {
+        text: reply.text,
+        returnedModel: reply.returnedModel,
+        provider: model.provider,
+        httpStatus: 200,
+        inputTokens: reply.inputTokens,
+        outputTokens: reply.outputTokens,
+        estimatedUsd: reply.estimatedUsd,
+      };
+    },
+    ...(onCase ? { onCase } : {}),
+  });
+  return toLegacyRun(suiteRun, dataset, selected, {
     tokenBudget,
     maxInputChars,
-    inputCapAppliedTo:
-      dataset.articles.filter((article) => article.text.length > maxInputChars).length,
-    models: selected,
-    cases: [],
-    ...(options.recentReplay
-      ? { mode: "recent-summary-replay", requestTimeoutMs: summaryReplayRequestTimeoutMs }
-      : {}),
-  };
-  for (const article of dataset.articles) {
-    for (const language of languages) {
-      const runCase = async (model: Model) => {
-        const result = await evaluateCase(
-          article,
-          language,
-          model,
-          infer,
-          tokenBudget,
-          maxInputChars,
-        );
-        options.onCase?.(result);
-        return result;
-      };
-      if (options.recentReplay) {
-        report.cases.push(...await Promise.all(selected.map(runCase)));
-      } else {
-        for (const model of selected) report.cases.push(await runCase(model));
-      }
-    }
-  }
-  return report;
+    ...(options.recentReplay ? { recentReplay: true } : {}),
+    promptSha256,
+  });
 }
