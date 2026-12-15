@@ -17,8 +17,10 @@ assumes a fixed backend.
 
 ## Git workflow
 
-1. Every task starts on a fresh branch created from up-to-date remote main:
-   `git fetch origin && git checkout -b <type>/<short-task-name> origin/main`.
+1. Every PR must correspond to an issue (existing or newly created — ad-hoc requests included).
+   Branch names must start with the issue number in `CL-<number>-<short-task-name>` form, e.g.
+   `CL-120-list-health`. Start each task on a fresh branch from up-to-date remote main:
+   `git fetch origin && git worktree add <path> -b CL-<number>-<short-task-name> origin/main`.
 2. Push the branch to remote and open a Pull Request when the task is done.
 3. NEVER merge PRs — the owner reviews and merges.
 4. NEVER force-push, rebase, or reset remote main; treat it as protected.
