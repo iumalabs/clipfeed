@@ -416,3 +416,84 @@ Deno.test("runAgentJob: pool-stage title duplicates are counted and logged in th
     console.log = originalLog;
   }
 });
+
+Deno.test("runAgentJob: HN feed uses its own limit separately from AGENT_DAILY_PICKS", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalLog = console.log;
+  const logs: unknown[][] = [];
+  console.log = (...args: unknown[]) => {
+    logs.push(args);
+  };
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string"
+      ? input
+      : input instanceof URL
+      ? input.toString()
+      : input.url;
+    const hostname = new URL(url).hostname;
+    if (hostname === "feeds.example.com") {
+      return Promise.resolve(new Response(rssFixture("main", 1), { status: 200 }));
+    }
+    if (hostname === "hacker-news.firebaseio.com") {
+      if (url.includes("topstories.json")) {
+        return Promise.resolve(new Response(JSON.stringify([1, 2, 3, 4]), { status: 200 }));
+      }
+      const match = url.match(/\/item\/(\d+)\.json/);
+      if (match) {
+        const id = Number(match[1]);
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              id,
+              type: "story",
+              title: `hnstory${id}`,
+              url: `https://articles.example.com/hn-${id}`,
+              time: nowSec - id * 60,
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+    }
+    if (hostname === "gateway.example.test") {
+      const body = JSON.parse(String(init?.body)) as { system: string };
+      if (body.system.includes("rank")) {
+        return Promise.resolve(anthropicText(JSON.stringify(VALID_SUMMARY)));
+      }
+      return Promise.resolve(anthropicText(JSON.stringify(VALID_SUMMARY)));
+    }
+    if (hostname === "articles.example.com") {
+      return Promise.resolve(
+        new Response(ARTICLE_HTML, { status: 200, headers: { "content-type": "text/html" } }),
+      );
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  }) as typeof fetch;
+
+  try {
+    const env = makeEnv({ AGENT_DAILY_PICKS: "1", AGENT_HN_DAILY_PICKS: "2" });
+    await runAgentJob(env, [
+      { id: "main", type: "rss", url: "https://feeds.example.com/main" },
+      { id: "hn", type: "hackernews" },
+    ]);
+
+    const db = env.DB as unknown as FakeD1;
+    const agentRows = db.rows.filter((r) => r.added_via === "agent");
+    assertEquals(agentRows.length, 3);
+    const hnRows = agentRows.filter((r) => String(r.tags).includes('"hn"'));
+    assertEquals(hnRows.length, 2);
+    assertEquals(hnRows.every((r) => String(r.tags).includes('"hn"')), true);
+
+    const doneLog = logs
+      .map((args) => JSON.parse(String(args[0])))
+      .find((entry) => entry.event === "agent_stage" && entry.stage === "done");
+    assertEquals(doneLog?.main_picks_run, 1);
+    assertEquals(doneLog?.hn_picks_run, 2);
+    assertEquals(doneLog?.picks_run, 3);
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.log = originalLog;
+  }
+});

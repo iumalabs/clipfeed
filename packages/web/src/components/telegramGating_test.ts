@@ -36,6 +36,8 @@ const baseHeaderProps = {
   onLangChange: () => {},
   theme: "light" as const,
   onThemeToggle: () => {},
+  hnFeedActive: false,
+  onHnFeedClick: () => {},
   searchValue: "",
   onSearchChange: () => {},
   onSearchClear: () => {},

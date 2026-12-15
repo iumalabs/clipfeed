@@ -5,6 +5,8 @@ export type Lang = "ru" | "en";
 export interface Dictionary {
   brand: string;
   searchPlaceholder: string;
+  hnFeedLabel: string;
+  hnFeedAria: string;
   themeToggleAria: string;
   githubLinkAria: string;
   telegramLinkAria: string;
@@ -143,6 +145,8 @@ export interface Dictionary {
 const ru: Dictionary = {
   brand: "clipfeed",
   searchPlaceholder: "Поиск",
+  hnFeedLabel: "Hacker News",
+  hnFeedAria: "Лента Hacker News",
   themeToggleAria: "Переключить тему",
   githubLinkAria: "Исходный код на GitHub",
   telegramLinkAria: "Telegram-канал",
@@ -283,6 +287,8 @@ const ru: Dictionary = {
 const en: Dictionary = {
   brand: "clipfeed",
   searchPlaceholder: "Search",
+  hnFeedLabel: "Hacker News",
+  hnFeedAria: "Hacker News feed",
   themeToggleAria: "Toggle theme",
   githubLinkAria: "Source code on GitHub",
   telegramLinkAria: "Telegram channel",

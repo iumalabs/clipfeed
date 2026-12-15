@@ -992,6 +992,20 @@ export function App() {
     setSearchInput("");
     dispatchFilter({ type: "set-query", query: "" });
   };
+  // Dedicated Hacker News feed: the agent tags every HN-sourced article
+  // with `hn` (see packages/api/sources.json), so this opens the existing
+  // tag filter in a clean view (no source/search/archive leftovers) and
+  // toggles back off when clicked again.
+  const handleHnFeedClick = () => {
+    const opening = activeTag !== "hn";
+    dispatchFilter({ type: "set-tag", tag: opening ? "hn" : null });
+    if (opening) {
+      dispatchFilter({ type: "set-source", source: null });
+      dispatchFilter({ type: "set-query", query: "" });
+      setSearchInput("");
+      setArchivedView(false);
+    }
+  };
   // The "clipfeed" wordmark: resets to the default feed view — filters,
   // search, mode, and archived view all clear at once, same spirit as
   // handleClearAll but also covering the two pieces of state that pill
@@ -1033,6 +1047,8 @@ export function App() {
         onLangChange={setLang}
         theme={theme}
         onThemeToggle={toggleTheme}
+        hnFeedActive={activeTag === "hn"}
+        onHnFeedClick={handleHnFeedClick}
         searchValue={searchInput}
         onSearchChange={setSearchInput}
         onSearchClear={handleSearchClear}

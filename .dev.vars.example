@@ -53,10 +53,14 @@
 # single run a day. AGENT_DAILY_PICKS is how many candidates the agent
 # saves per run (not per day even with two runs configured) — valid range
 # 1-20, anything missing/invalid falls back to 20.
+# AGENT_HN_DAILY_PICKS is the separate per-run limit for the dedicated Hacker
+# News feed (independent of AGENT_DAILY_PICKS) — valid range 0-30, 0 disables
+# it, missing/invalid falls back to 10.
 # INTEREST_TOPICS=AI/LLMs and their engineering; computer hardware — CPUs, GPUs, NVIDIA/Intel/AMD, chips; Linux — kernel, distributions, open source ecosystem; software development and programming languages; Cloudflare and edge computing; security — vulnerabilities, breaches, exploits, threat research; notable science/tech news
 # AGENT_HOUR_UTC=5
 # AGENT_HOUR_UTC_2=17
 # AGENT_DAILY_PICKS=20
+# AGENT_HN_DAILY_PICKS=10
 
 # Curated variety (see docs/scraping-agent.md "Curated variety"): topic quotas, priority
 # sources and the manual domain blocklist all live in committed,

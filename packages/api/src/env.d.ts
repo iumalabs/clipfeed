@@ -319,6 +319,10 @@ declare global {
     // instruction and the fallback/post-parse-fixup paths, so there's one
     // number, not a prompt literal that can drift from the code.
     AGENT_DAILY_PICKS: string;
+    // Dedicated Hacker News feed limit per run — independent of
+    // AGENT_DAILY_PICKS (0 disables; 1-30, default 10). Parsed defensively
+    // by ranking.ts's parseAgentHnDailyPicks. Optional for older forks/tests.
+    AGENT_HN_DAILY_PICKS?: string;
     // Article pipeline job queue (see wrangler.toml [[queues.producers]],
     // queue.ts) — optional so a fork that hasn't run `deno task setup` yet
     // (or any environment missing the binding) degrades gracefully to the
