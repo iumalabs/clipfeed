@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.1](https://github.com/iumalabs/clipfeed/compare/v1.6.0...v1.6.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **web:** center the footer ([#171](https://github.com/iumalabs/clipfeed/issues/171)) ([b39e3dc](https://github.com/iumalabs/clipfeed/commit/b39e3dcb0324ac01954c16cd5677086586481df1))
+
 ## [1.6.0](https://github.com/iumalabs/clipfeed/compare/v1.5.1...v1.6.0) (2026-12-15)
 
 
