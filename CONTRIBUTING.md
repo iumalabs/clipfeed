@@ -110,6 +110,8 @@ See [docs/api.md](docs/api.md) for the hand-maintained OpenAPI spec and Swagger 
 
 ## Pull requests
 
+- Every PR must correspond to an issue (existing or newly created). Name branches
+  `CL-<issue-number>-<short-task-name>` (e.g. `CL-120-list-health`).
 - Keep changes focused; follow the forkability and security policies in [CLAUDE.md](CLAUDE.md).
 - CI must be green before merge (`deno fmt --check`, `deno lint`, `deno task test`, coverage gate,
   `deno task build`, gitleaks; Playwright E2E is advisory).
