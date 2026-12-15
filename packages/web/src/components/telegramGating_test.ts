@@ -110,3 +110,27 @@ Deno.test("TelegramBanner: omits both links when telegramChannelUrl is null", ()
   const vnode = TelegramBanner({ dict, telegramChannelUrl: null });
   assertEquals(vnode, null);
 });
+
+Deno.test("Footer: splits content/links and copyright/license across two lines", () => {
+  const vnode = Footer({
+    dict,
+    repoUrl: "https://github.com/example/repo",
+    telegramChannelUrl: null,
+  });
+  const lines = vnode.props.children.filter((child: VNode) =>
+    child && typeof child === "object" && child.type === "p"
+  );
+  assertEquals(lines.length, 2);
+  const collectText = (node: VNode): string => {
+    if (typeof node === "string" || typeof node === "number") return String(node);
+    if (!node || typeof node !== "object") return "";
+    const children = node.props?.children;
+    return (Array.isArray(children) ? children : [children]).map(collectText).join(" ");
+  };
+  const firstLine = collectText(lines[0]);
+  const secondLine = collectText(lines[1]);
+  assertEquals(firstLine.includes(dict.footerContentNotice), true);
+  assertEquals(firstLine.includes("Maksim Yugai"), false);
+  assertEquals(secondLine.includes("Maksim Yugai"), true);
+  assertEquals(secondLine.includes(dict.footerLicenseLabel), true);
+});

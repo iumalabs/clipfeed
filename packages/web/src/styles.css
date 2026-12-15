@@ -462,6 +462,10 @@ ul {
   line-height: 1.6;
 }
 
+.app-footer-line + .app-footer-line {
+  margin-top: 4px;
+}
+
 .app-footer-line a {
   color: var(--mut);
   text-decoration: underline;
