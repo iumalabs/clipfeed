@@ -17,7 +17,10 @@ jobs:
   # the Chrome extension (see e2e/tests/, none of it references extension
   # code; that surface has its own release-extension.yml flow).
   changes:
-    runs-on: ubuntu-latest
+    # This is a public repo, so code from a fork's pull request must never land
+    # on a self-hosted runner: those runs use ubuntu-latest. See "Fork-safe
+    # runs-on" in maksimyugai/github-runners's deploy/RUNBOOK.md.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted", "general"]') }}
     outputs:
       e2e: ${{ steps.filter.outputs.e2e }}
     steps:
@@ -42,7 +45,8 @@ jobs:
               - 'deno.lock'
 
   check:
-    runs-on: ubuntu-latest
+    # Fork-safe runs-on, see the `changes` job above.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted", "general"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -87,7 +91,9 @@ jobs:
         run: deno task build
 
   gitleaks:
-    runs-on: ubuntu-latest
+    # Fork-safe runs-on, see the `changes` job above. The docker tier is needed
+    # for `docker run`.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted", "docker"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -130,7 +136,8 @@ jobs:
   e2e:
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
-    runs-on: ubuntu-latest
+    # Fork-safe runs-on, see the `changes` job above.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted", "general"]') }}
     continue-on-error: true
     permissions:
       contents: read
