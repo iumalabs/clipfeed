@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/iumalabs/clipfeed/actions/workflows/ci.yml/badge.svg)](https://github.com/iumalabs/clipfeed/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/iumalabs/clipfeed)](https://github.com/iumalabs/clipfeed/releases)
-[![License: MIT](https://img.shields.io/github/license/iumalabs/clipfeed)](LICENSE)
+[![License: AGPL v3](https://img.shields.io/github/license/iumalabs/clipfeed)](LICENSE)
 [![Open issues](https://img.shields.io/github/issues/iumalabs/clipfeed)](https://github.com/iumalabs/clipfeed/issues)
 [![Last commit](https://img.shields.io/github/last-commit/iumalabs/clipfeed)](https://github.com/iumalabs/clipfeed/commits/main)
 
@@ -112,7 +112,7 @@ is tied to a specific account, domain, or Access team.
      omitted from the message text — but until it's set, a published Telegram post has no way back
      to the actual article card.
    - **`REPO_URL`** (e.g. `https://github.com/you/clipfeed`) — your fork's repo. Shows a GitHub icon
-     link in the header and turns the footer's "MIT" text into a link to your `LICENSE` file. Both
+     link in the header and turns the footer's license text into a link to your `LICENSE` file. Both
      stay hidden until you set it.
    - **`CONTACT_EMAIL`** (optional, `[vars]`, empty by default) — adds an email contact to the
      public `GET /bot` transparency page's removal section (see
@@ -166,4 +166,4 @@ by default).
 
 ## License
 
-[MIT](LICENSE)
+[GNU Affero General Public License v3.0](LICENSE)

@@ -262,7 +262,7 @@ const ru: Dictionary = {
   semanticMatchesSuffix: "по смыслу",
   semanticFallbackHeading: "Ничего не найдено по словам — вот похожее по смыслу",
   logoHomeAria: "На главную",
-  footerLicenseLabel: "код под MIT",
+  footerLicenseLabel: "код под AGPL-3.0",
   footerContentNotice: "Выжимки созданы ИИ. Права на исходные статьи принадлежат их авторам.",
   footerBotLinkLabel: "про бота",
   footerTelegramLinkLabel: "Telegram",
@@ -406,7 +406,7 @@ const en: Dictionary = {
   semanticMatchesSuffix: "semantic matches",
   semanticFallbackHeading: "No keyword matches — here's what's similar by meaning",
   logoHomeAria: "Go to home feed",
-  footerLicenseLabel: "code under MIT",
+  footerLicenseLabel: "code under AGPL-3.0",
   footerContentNotice:
     "Summaries are AI-generated. Rights to the source articles belong to their authors.",
   footerBotLinkLabel: "about this bot",
