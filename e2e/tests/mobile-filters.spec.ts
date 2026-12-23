@@ -50,6 +50,27 @@ test.describe("mobile filters bottom sheet", () => {
     await expect(page.locator(".filter-sheet-overlay")).toHaveCount(0);
   });
 
+  test("Escape closes the sheet even when pressed the moment it appears", async ({ page }) => {
+    await installFixedClock(page);
+    await page.goto("/");
+    await expect(page.locator(".filters-button")).toBeVisible();
+
+    // A mutation callback runs right after the sheet is inserted and before
+    // the next paint, which is earlier than any real key press can land.
+    await page.evaluate(() => {
+      new MutationObserver((_, observer) => {
+        if (!document.querySelector(".filter-sheet-overlay")) return;
+        observer.disconnect();
+        document.body.dataset.escapeSent = "true";
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await page.locator(".filters-button").click();
+
+    await expect(page.locator("body")).toHaveAttribute("data-escape-sent", "true");
+    await expect(page.locator(".filter-sheet-overlay")).toHaveCount(0);
+  });
+
   test("picking a tag inside the sheet filters the feed and closes the sheet", async ({ page }) => {
     await installFixedClock(page);
     await page.goto("/");
