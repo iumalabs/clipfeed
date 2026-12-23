@@ -261,6 +261,30 @@ Rebuild its standalone HTML without contacting D1 or calling any models:
 deno task eval:models faithfulness-shadow-report --input .clipfeed-eval/faithfulness-shadow-live/responses.json
 ```
 
+### Planted-error check
+
+During the summary rollout, the previous Llama judge passed a Llama 4 Scout summary that manual
+review found factually wrong. That output was not kept, so it could not be replayed. On December 23,
+2026, Clef Flash was checked on planted errors instead, using the production judge function and four
+articles from the recent D1 replay.
+
+An assistant wrote 25 pairs of Russian claims from the source texts. Each pair had a correct claim
+and a claim with one error: a changed number, date or name, a reversed or overstated statement, a
+wrong cause or attribution, or an invented fact. The two claims of a pair were judged in separate
+calls.
+
+| Claims    | Judged correctly | Details                                           |
+| --------- | ---------------: | ------------------------------------------------- |
+| Erroneous |            24/25 | 17 `contradicted`, 7 `unsupported`, 1 `supported` |
+| Correct   |            25/25 | all `supported`                                   |
+
+The missed error named the wrong provider for a figure given in a table that text extraction had
+flattened into one line.
+
+A `contradicted` claim fails the article. An `unsupported` one counts only towards a ratio, so a
+single invented fact among otherwise supported claims can still be published. The claims were short
+and written for this check by one author, so the result does not replace a review of real summaries.
+
 ## Article ranker pilot
 
 One private fresh-source snapshot (99 candidates, 15 target picks) was run on December 11, 2026.
@@ -342,11 +366,14 @@ comparisons should continue to add independent production-filtered pools.
 
 ## Next steps
 
-1. Evaluate Luna on a larger reserved sample. Check whether Kimi can satisfy the request deadline
-   with a supported configuration before expanding its evaluation.
-2. Adjudicate the two highlighted holdout items and collect another independently labeled holdout
-   sample before making a model-selection decision. Do not use holdout examples to tune prompts or
-   thresholds.
-3. Capture actual provider or Cloudflare billing for each route and compare it with the runner's
-   token-based estimates.
-4. Revisit fallback and rollback only after a candidate clears the agreed quality and cost criteria.
+The models in the table at the top are in production. What remains:
+
+1. Choose a fallback for summaries. Production logs for December 21 to 23, 2026 show 29 of 33 Llama
+   4 Scout calls timing out after 60 seconds.
+2. Evaluate Luna on a larger reserved sample. About 40% of its production drafts fail validation, so
+   record the reasons as well.
+3. Adjudicate the two highlighted holdout items and collect another independently labeled holdout
+   sample. Do not use holdout examples to tune prompts or thresholds.
+4. Compare actual Cloudflare billing for each route with the runner's token-based estimates.
+5. Check whether Kimi can satisfy the request deadline with a supported configuration before
+   expanding its evaluation.
