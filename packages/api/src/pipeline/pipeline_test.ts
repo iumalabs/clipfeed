@@ -1002,7 +1002,7 @@ Deno.test("runArticlePipeline: FAITHFULNESS_ENFORCE=true, retry still fails, own
   }
 });
 
-Deno.test("runArticlePipeline: Scout fallback and Luna regeneration both fail the judge, so the agent article is archived", async () => {
+Deno.test("runArticlePipeline: Haiku fallback and Luna regeneration both fail the judge, so the agent article is archived", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (() => Promise.resolve(anthropicSuccessResponse())) as typeof fetch;
   try {
@@ -1016,10 +1016,13 @@ Deno.test("runArticlePipeline: Scout fallback and Luna regeneration both fail th
         run(model, input, options) {
           const route = options?.gateway.metadata?.route;
           if (route !== "faithfulness") summaryCalls.push([model, route]);
-          if (route === "summary") return Promise.reject(new Error("Luna unavailable"));
-          if (model === "@cf/meta/llama-4-scout-17b-16e-instruct") {
-            return Promise.resolve({ response: JSON.stringify(VALID_SUMMARY) });
+          if (model === "anthropic/claude-haiku-5.5") {
+            return Promise.resolve({
+              stop_reason: "end_turn",
+              content: [{ type: "text", text: JSON.stringify(VALID_SUMMARY) }],
+            });
           }
+          if (route === "summary") return Promise.reject(new Error("Luna unavailable"));
           return gateway.run(model, input, options);
         },
       },
@@ -1040,7 +1043,7 @@ Deno.test("runArticlePipeline: Scout fallback and Luna regeneration both fail th
     assert(typeof row.faithfulness_enforced_at === "string");
     assertEquals(summaryCalls, [
       ["openai/gpt-6-luna", "summary"],
-      ["@cf/meta/llama-4-scout-17b-16e-instruct", undefined],
+      ["anthropic/claude-haiku-5.5", "summary"],
       ["openai/gpt-6-luna", "summary-remediation"],
     ]);
   } finally {

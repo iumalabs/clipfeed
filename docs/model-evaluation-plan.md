@@ -235,7 +235,7 @@ marked `skip` count toward response completeness and are excluded from the ranke
 specific examples. For every accepted replacement, verify the normal path, fallback, and rollback.
 If a candidate is rejected, preserve the results and dataset for the next comparison.
 
-The decision record selects GPT-6 Luna with Llama 4 Scout fallback for summaries and Clef Flash for
+The decision record selects GPT-6 Luna with Haiku 5.5 fallback for summaries and Clef Flash for
 source verification and article ranking. Production routing is recorded in `docs/architecture.md`;
 see the decision table and evidence in
 [model evaluation results](model-evaluation-results.md#model-decisions). New Haiku comparisons use
@@ -267,22 +267,21 @@ trial must preserve the publishing route and record the candidate's success, ret
 ### Verify the Luna production rollout
 
 GPT-6 Luna handles all RU and EN summaries, including redelivery, resummarization, and faithfulness
-regeneration. Llama 4 Scout is the only fallback. Each model has a 60-second application deadline
-across at most two calls. When only one slot remains, Luna runs once. Every attempted inference
-counts against the UTC summary budget; a successful Luna response returns the unused fallback
-reservation. Existing faithfulness and publishing checks still apply.
+regeneration. Haiku 5.5 is the only fallback. Each model has a 60-second application deadline across
+at most two calls. When only one slot remains, Luna runs once. Every attempted inference counts
+against the UTC summary budget; a successful Luna response returns the unused fallback reservation.
+Existing faithfulness and publishing checks still apply.
 
 1. Verify that `CF_AI_GATEWAY_ID` names an authenticated Gateway with no stored provider keys,
    `byok_only=false`, and `workers_ai_billing_mode=unified`. Provider keys in requests or in
    [Gateway BYOK](https://developers.cloudflare.com/ai-gateway/features/unified-billing/#credential-precedence)
    take precedence over credits.
 2. After the production CI deployment, verify the active Worker version and check successful Luna
-   and Scout runs, including the fact-check verdict on fallback. Gateway logs have `app=clipfeed`
+   and Haiku runs, including the fact-check verdict on fallback. Gateway logs have `app=clipfeed`
    and a `route` marker. Luna logs include `wholesale=true`, no `byok`, and `run`, `role` and
-   `attempt` to match Worker `summary_route_attempt` events. Scout uses the native AI binding
-   without Gateway options; verify its Standard Billing usage in Workers AI analytics and its slot
-   in the D1 budget. Ranking, judging, embeddings and the evaluator still use the Unified Billing
-   Gateway.
+   `attempt` to match Worker `summary_route_attempt` events. Haiku uses the same Gateway with
+   `role=fallback`; verify its slot in the D1 budget. Ranking, judging, embeddings and the evaluator
+   still use the Unified Billing Gateway.
 3. After confirming traffic has moved away from the old Gateway, remove the ClipFeed Anthropic
    provider configuration and any remaining app or CI secret used to pass that provider key. Keep
    Cloudflare authentication and deployment tokens. For a rollback, use a version or fix that still

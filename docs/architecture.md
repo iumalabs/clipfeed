@@ -4,9 +4,9 @@
 
 All Russian and English summaries use GPT-6 Luna through AI Gateway Unified Billing. This includes
 manual and agent saves, queue redelivery, resummarization, and regeneration after a failed source
-check. A timeout, provider error, or failed validation after the allowed retry switches to Llama 4
-Scout. Scout uses the `AI` binding directly with Workers AI Standard Billing, which can draw on the
-daily free neuron allowance. With only one call left, Luna runs once.
+check. A timeout, provider error, or failed validation after the allowed retry switches to Claude
+Haiku 5.5 through the same Gateway, so an outage of the Gateway or its credits stops both models.
+With only one call left, Luna runs once.
 
 Clef Flash verifies summaries and ranks articles through the `AI` binding with Workers AI Standard
 Billing. Ranking sends one bounded topic/skip decision per candidate in batches of up to 20 and

@@ -19,7 +19,7 @@ deployment.
    let the daily scraping agent pick stories from your configured sources.
 2. **Pipeline.** A Cloudflare Queues consumer fetches the page (SSRF-safe, honoring `robots.txt`),
    extracts readable text, and asks GPT-6 Luna via AI Gateway for a Russian summary — falling back
-   to Llama 4 Scout on timeout, provider error, or failed validation. An independent Clef Flash
+   to Claude Haiku 5.5 on timeout, provider error, or failed validation. An independent Clef Flash
    judge then checks every summary claim against the source before it is published.
 3. **Read.** The single-column SPA groups articles into Today / Yesterday / Earlier, renders TL;DRs,
    bullet takeaways and full summaries, and supports tag/source filters, keyword and semantic
@@ -91,10 +91,10 @@ is tied to a specific account, domain, or Access team.
    access. There is no provider credential to configure. For existing deployments, verify the new
    Worker before deleting an old provider key or BYOK configuration. Keep Cloudflare tokens.
 
-   Scout and Clef Flash use Standard Billing through the AI binding without a Gateway setting.
-   `RANK_MODEL` defaults to `@cf/cloudflare/clef-flash`; set it to a chat model ID from the
-   Cloudflare catalog to use a Gateway-backed ranking model instead. `PENDING_TIMEOUT_MIN` and
-   `QUEUE_WAIT_TIMEOUT_MIN` bound in-flight and queued articles.
+   Clef Flash uses Standard Billing through the AI binding without a Gateway setting. `RANK_MODEL`
+   defaults to `@cf/cloudflare/clef-flash`; set it to a chat model ID from the Cloudflare catalog to
+   use a Gateway-backed ranking model instead. `PENDING_TIMEOUT_MIN` and `QUEUE_WAIT_TIMEOUT_MIN`
+   bound in-flight and queued articles.
 4. `deno task deploy`.
 5. **`workers_dev = false`** in `wrangler.toml` means your Worker does **not** get a `*.workers.dev`
    URL by default after this deploy — attach a custom domain first (Workers & Pages → your Worker →

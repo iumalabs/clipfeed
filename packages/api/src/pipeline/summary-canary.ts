@@ -1,15 +1,16 @@
 import "../env.d.ts";
 import type { SummaryJson } from "@clipfeed/shared/types";
-import { LUNA_MODEL, requestGatewayText, requestScoutText, SCOUT_MODEL } from "./ai-gateway.ts";
+import { LUNA_MODEL, requestGatewayText, SUMMARY_FALLBACK_MODEL } from "./ai-gateway.ts";
 import { type SummaryBudget, SummaryBudgetExhausted } from "./cost-guard.ts";
 import {
+  buildEnglishResponseSchema,
   buildEnglishSystemPrompt,
   buildEnglishUserMessage,
+  buildSummaryResponseSchema,
   buildSystemPrompt,
   buildUserMessage,
   correctiveValidationMessage,
   deriveSummarySpec,
-  ENGLISH_RESPONSE_SCHEMA,
   type EnglishFields,
   MAX_TRUNCATION_RETRY_TOKENS,
   parseEnglishJsonWithDiagnostics,
@@ -45,6 +46,7 @@ async function generateWithFallback<T>(
   spec: SummarySpec,
   system: string,
   user: string,
+  schema: Record<string, unknown>,
   validate: (text: string) => Validated<T>,
 ): Promise<{ summary: T; model: string; runId: string }> {
   const fallbackReserved = await budget.reserve(2);
@@ -64,7 +66,7 @@ async function generateWithFallback<T>(
 
   async function runRoute(role: "primary" | "fallback", maxAttempts: number): Promise<T | null> {
     const primary = role === "primary";
-    const model = primary ? LUNA_MODEL : SCOUT_MODEL;
+    const model = primary ? LUNA_MODEL : SUMMARY_FALLBACK_MODEL;
     const deadline = performance.now() + SUMMARIZE_CALL_TIMEOUT_MS;
     let message = user;
     let maxTokens = spec.maxTokens;
@@ -85,7 +87,7 @@ async function generateWithFallback<T>(
           model,
           route,
           role,
-          billing: primary ? "unified" : "workers-ai-standard",
+          billing: "unified",
           attempt,
           outcome,
           elapsedMs: Math.round(performance.now() - started),
@@ -95,19 +97,11 @@ async function generateWithFallback<T>(
       let reply: Awaited<ReturnType<typeof requestGatewayText>>;
       try {
         reply = await withTimeout(
-          primary
-            ? requestGatewayText(env, route, model, system, message, maxTokens, {
-              run: runId,
-              role,
-              attempt,
-            })
-            : requestScoutText(
-              env.AI,
-              system,
-              message,
-              maxTokens,
-              route === "translation" ? ENGLISH_RESPONSE_SCHEMA : undefined,
-            ),
+          requestGatewayText(env, route, model, system, message, maxTokens, {
+            run: runId,
+            role,
+            attempt,
+          }, primary ? schema : undefined),
           timeout,
           TIMEOUT,
         );
@@ -150,7 +144,7 @@ async function generateWithFallback<T>(
     unusedFallback = false;
     const recovered = await runRoute("fallback", 2);
     if (!recovered) throw new Error(reason);
-    return { summary: recovered, model: SCOUT_MODEL, runId };
+    return { summary: recovered, model: SUMMARY_FALLBACK_MODEL, runId };
   } finally {
     if (unusedFallback) await releaseUnused();
   }
@@ -177,6 +171,7 @@ export function generateSummary(
       article.priorViolations,
       article.priorViolationsKind,
     ),
+    buildSummaryResponseSchema(spec),
     (raw) => {
       const parsed = parseSummaryJsonWithDiagnostics(raw);
       return validateSummary(parsed.value, spec, parsed.diagnostics);
@@ -200,6 +195,7 @@ export function generateEnglishSummary(
     spec,
     buildEnglishSystemPrompt(spec),
     buildEnglishUserMessage(article.title, article.text),
+    buildEnglishResponseSchema(spec),
     (raw) => {
       const parsed = parseEnglishJsonWithDiagnostics(raw);
       return validateEnglishFields(parsed.value, spec, parsed.diagnostics);

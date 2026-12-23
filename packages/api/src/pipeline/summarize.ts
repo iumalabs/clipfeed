@@ -1037,16 +1037,43 @@ const EN_STRING_FIELDS = ["title_en", "tldr_en"] as const;
 const EN_ARRAY_FIELDS = ["body_en", "bullets_en"] as const;
 const ALL_EN_FIELDS: readonly string[] = [...EN_STRING_FIELDS, ...EN_ARRAY_FIELDS];
 
-export const ENGLISH_RESPONSE_SCHEMA = {
-  type: "object",
-  properties: {
-    title_en: { type: "string" },
-    tldr_en: { type: "string" },
-    body_en: { type: "array", items: { type: "string" } },
-    bullets_en: { type: "array", items: { type: "string" } },
-  },
-  required: ALL_EN_FIELDS,
-};
+// Strict response schemas for GPT-6 Luna. The prompt alone does not hold it to
+// the paragraph count, and drafts sometimes miss a field. Lengths and content
+// rules are still checked by the validators.
+function responseSchema(
+  strings: readonly string[],
+  arrays: Record<string, [min: number, max: number]>,
+): Record<string, unknown> {
+  return {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      ...Object.fromEntries(strings.map((field) => [field, { type: "string" }])),
+      ...Object.fromEntries(
+        Object.entries(arrays).map(([field, [minItems, maxItems]]) => [
+          field,
+          { type: "array", items: { type: "string" }, minItems, maxItems },
+        ]),
+      ),
+    },
+    required: [...strings, ...Object.keys(arrays)],
+  };
+}
+
+export function buildSummaryResponseSchema(spec: SummarySpec): Record<string, unknown> {
+  return responseSchema(RU_STRING_FIELDS, {
+    body_ru: [spec.minBodyParagraphs, spec.maxBodyParagraphs],
+    bullets_ru: [spec.minBullets, spec.maxBullets],
+    tags: [2, 4],
+  });
+}
+
+export function buildEnglishResponseSchema(spec: SummarySpec): Record<string, unknown> {
+  return responseSchema(EN_STRING_FIELDS, {
+    body_en: [spec.minBodyParagraphs, spec.maxBodyParagraphs],
+    bullets_en: [spec.minBullets, spec.maxBullets],
+  });
+}
 
 interface EnglishShapeCheckResult {
   value: EnglishFields | null;

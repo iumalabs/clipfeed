@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertRejects } from "@std/assert";
-import { LUNA_MODEL, SCOUT_MODEL } from "./ai-gateway.ts";
+import { LUNA_MODEL, SUMMARY_FALLBACK_MODEL } from "./ai-gateway.ts";
 import { SummaryBudgetExhausted } from "./cost-guard.ts";
 import { FEW_SHOT_EXAMPLE_SUMMARY } from "./summarize.ts";
 import { generateSummary } from "./summary-canary.ts";
@@ -13,7 +13,10 @@ const luna = {
   status: "completed",
   output: [{ type: "message", content: [{ type: "output_text", text: validText }] }],
 };
-const scout = { response: validText };
+const haiku = {
+  stop_reason: "end_turn",
+  content: [{ type: "thinking", thinking: "" }, { type: "text", text: validText }],
+};
 
 function budget(limit: number) {
   let used = 0;
@@ -45,7 +48,24 @@ Deno.test("summary runs Luna through the Gateway and refunds unused fallback", a
           assertEquals(options?.gateway.id, "testing-gateway");
           assertEquals(options?.gateway.collectLog, false);
           assertEquals(options?.gateway.metadata?.route, "summary");
-          assertEquals((payload as { store: boolean }).store, false);
+          const { store, text } = payload as {
+            store: boolean;
+            text: { format: Record<string, unknown> & { schema: Record<string, unknown> } };
+          };
+          assertEquals(store, false);
+          assertEquals([text.format.type, text.format.strict], ["json_schema", true]);
+          assertEquals(text.format.schema.required, [
+            "title_ru",
+            "tldr_ru",
+            "lang_original",
+            "body_ru",
+            "bullets_ru",
+            "tags",
+          ]);
+          const { body_ru } = text.format.schema.properties as {
+            body_ru: { minItems: number; maxItems: number };
+          };
+          assertEquals([body_ru.minItems, body_ru.maxItems], [2, 2]);
           return Promise.resolve(luna);
         },
       },
@@ -94,7 +114,7 @@ for (const valid of [true, false]) {
 }
 
 for (const first of ["provider failure", "invalid response"] as const) {
-  Deno.test(`summary falls back to Standard Billing Scout after ${first}`, async () => {
+  Deno.test(`summary falls back to Haiku after ${first}`, async () => {
     const calls: string[] = [];
     const available = budget(3);
     const result = await generateSummary(
@@ -103,9 +123,12 @@ for (const first of ["provider failure", "invalid response"] as const) {
           run(model, payload, options) {
             calls.push(model);
             assert(JSON.stringify(payload).includes("unsupported claim"));
-            if (model === SCOUT_MODEL) {
-              assertEquals(options, undefined);
-              return Promise.resolve(scout);
+            if (model === SUMMARY_FALLBACK_MODEL) {
+              assertEquals(options?.gateway.metadata?.role, "fallback");
+              const input = payload as { output_config: unknown; text?: unknown };
+              assertEquals(input.output_config, { effort: "low" });
+              assertEquals(input.text, undefined);
+              return Promise.resolve(haiku);
             }
             assertEquals(options?.gateway.metadata?.route, "summary-remediation");
             if (first === "provider failure") {
@@ -119,13 +142,13 @@ for (const first of ["provider failure", "invalid response"] as const) {
       available,
     );
     const primary = first === "provider failure" ? [LUNA_MODEL] : [LUNA_MODEL, LUNA_MODEL];
-    assertEquals(calls, [...primary, SCOUT_MODEL]);
+    assertEquals(calls, [...primary, SUMMARY_FALLBACK_MODEL]);
     assertEquals(available.used, calls.length);
-    assertEquals(result.model, SCOUT_MODEL);
+    assertEquals(result.model, SUMMARY_FALLBACK_MODEL);
   });
 }
 
-Deno.test("Luna timeout triggers reserved Scout fallback without another Luna call", async () => {
+Deno.test("Luna timeout triggers reserved Haiku fallback without another Luna call", async () => {
   const original = globalThis.setTimeout;
   let firstTimer = true;
   globalThis.setTimeout = ((callback: () => void, delay?: number) => {
@@ -141,15 +164,15 @@ Deno.test("Luna timeout triggers reserved Scout fallback without another Luna ca
         AI: {
           run(model) {
             calls.push(model);
-            return model === LUNA_MODEL ? new Promise(() => {}) : Promise.resolve(scout);
+            return model === LUNA_MODEL ? new Promise(() => {}) : Promise.resolve(haiku);
           },
         },
       },
       article,
       available,
     );
-    assertEquals(result.model, SCOUT_MODEL);
-    assertEquals(calls, [LUNA_MODEL, SCOUT_MODEL]);
+    assertEquals(result.model, SUMMARY_FALLBACK_MODEL);
+    assertEquals(calls, [LUNA_MODEL, SUMMARY_FALLBACK_MODEL]);
     assertEquals(available.used, 2);
   } finally {
     globalThis.setTimeout = original;
@@ -165,7 +188,7 @@ Deno.test("an invalid primary response cannot consume the slot reserved for fall
         run(model) {
           calls.push(model);
           return Promise.resolve(
-            model === LUNA_MODEL ? { status: "completed", output: [] } : scout,
+            model === LUNA_MODEL ? { status: "completed", output: [] } : haiku,
           );
         },
       },
@@ -173,7 +196,7 @@ Deno.test("an invalid primary response cannot consume the slot reserved for fall
     article,
     available,
   );
-  assertEquals(result.model, SCOUT_MODEL);
-  assertEquals(calls, [LUNA_MODEL, SCOUT_MODEL]);
+  assertEquals(result.model, SUMMARY_FALLBACK_MODEL);
+  assertEquals(calls, [LUNA_MODEL, SUMMARY_FALLBACK_MODEL]);
   assertEquals(available.used, 2);
 });
