@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Dictionary } from "../i18n/i18n.ts";
 import { DEFAULT_TOP_N, filterFacetsByLabel, splitTopFacets } from "../lib/feed/facetDisclosure.ts";
 import {
@@ -96,7 +96,9 @@ export function FilterSheet(
   // Escape-to-close plus a same-container Tab focus trap — Tab/Shift+Tab at
   // either end of the sheet's focusable elements wraps around instead of
   // escaping to the page behind the (dimmed, still-present) backdrop.
-  useEffect(() => {
+  // A layout effect, so the keys work from the first painted frame: useEffect
+  // runs after paint and would miss a key pressed right as the sheet appears.
+  useLayoutEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {

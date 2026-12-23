@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Dictionary } from "../i18n/i18n.ts";
 
 export interface AddModalProps {
@@ -20,7 +20,9 @@ export function AddModal({ dict, onClose, onSubmit }: AddModalProps) {
   const [submitting, setSubmitting] = useState(false);
   const urlInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
+  // A layout effect, so Escape works from the first painted frame (see
+  // FilterSheet.tsx).
+  useLayoutEffect(() => {
     urlInputRef.current?.focus();
 
     const onKeyDown = (e: KeyboardEvent) => {
