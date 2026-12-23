@@ -154,7 +154,90 @@ export function r2BucketExistsInList(listOutput: string, name: string): boolean 
   });
 }
 
+// The committed wrangler.toml carries the ids and public vars of the upstream
+// instance. Decides whether the ids belong to the logged-in account: a fork's
+// account has neither, so its file is reset to placeholders and setup
+// provisions its own resources. Account mismatch on only one id is ambiguous
+// (a deleted resource, or a half-edited file) and is left for the user.
+export type InstanceOwnership = "own" | "foreign" | "mixed";
+
+export function detectInstanceOwnership(
+  toml: string,
+  databaseIds: readonly string[],
+  namespaceIds: readonly string[],
+): InstanceOwnership {
+  const known = [
+    { id: readD1DatabaseId(toml), accountIds: databaseIds },
+    { id: readKvNamespaceId(toml), accountIds: namespaceIds },
+  ].filter(({ id }) => id !== null && id !== "PLACEHOLDER")
+    .map(({ id, accountIds }) => accountIds.includes(id!));
+  if (known.every((found) => found)) return "own";
+  return known.some((found) => found) ? "mixed" : "foreign";
+}
+
+// Public values that only make sense for the instance they were set for.
+export const INSTANCE_VARS = [
+  "PUBLIC_BASE_URL",
+  "REPO_URL",
+  "TELEGRAM_CHANNEL_ID",
+  "TELEGRAM_CHANNEL_URL",
+  "TURNSTILE_SITE_KEY",
+  "CONTACT_EMAIL",
+] as const;
+
+export function resetInstanceConfig(toml: string): string {
+  let next = toml
+    .replace(/^(database_id\s*=\s*)"[^"]*"/m, '$1"PLACEHOLDER"')
+    .replace(/(\[\[kv_namespaces\]\][\s\S]*?^id\s*=\s*)"[^"]*"/m, '$1"PLACEHOLDER"');
+  for (const key of INSTANCE_VARS) {
+    next = next.replace(new RegExp(`^(${key}\\s*=\\s*)"[^"]*"`, "m"), '$1""');
+  }
+  return next;
+}
+
 // --- Orchestration ---
+
+async function listOrExit<T>(args: string[], what: string): Promise<T[]> {
+  const result = await runWrangler(args);
+  if (result.code === 0) {
+    try {
+      const parsed = JSON.parse(result.stdout);
+      if (Array.isArray(parsed)) return parsed as T[];
+    } catch {
+      // Reported below.
+    }
+  }
+  console.error(`Could not list ${what}, so setup can't tell whose ids are in wrangler.toml:\n`);
+  console.error(result.stderr || result.stdout);
+  console.error("Nothing was changed. Fix the above and re-run `deno task setup`.");
+  Deno.exit(1);
+}
+
+async function resetForeignInstance(toml: string): Promise<string> {
+  const databases = await listOrExit<{ uuid: string }>(["d1", "list", "--json"], "D1 databases");
+  const namespaces = await listOrExit<{ id: string }>(
+    ["kv", "namespace", "list"],
+    "KV namespaces",
+  );
+  const ownership = detectInstanceOwnership(
+    toml,
+    databases.map(({ uuid }) => uuid),
+    namespaces.map(({ id }) => id),
+  );
+  if (ownership === "own") return toml;
+  if (ownership === "mixed") {
+    console.error(
+      "Only one of the D1 and KV ids in wrangler.toml exists in this Cloudflare account.\n" +
+        'Set the wrong one to "PLACEHOLDER" and re-run `deno task setup`. Nothing was changed.',
+    );
+    Deno.exit(1);
+  }
+  console.log(
+    "wrangler.toml describes another instance: its D1 and KV ids are not in this account.",
+  );
+  console.log(`Replacing the ids with your own and clearing ${INSTANCE_VARS.join(", ")}.\n`);
+  return resetInstanceConfig(toml);
+}
 
 async function ensureAuthenticated(): Promise<void> {
   const result = await runWrangler(["whoami"]);
@@ -373,9 +456,9 @@ function printChecklist(created: string[], reused: string[]): void {
     "  - wrangler.toml was patched with real IDs — review the diff and commit it yourself.",
   );
   console.log(
-    "  - If using AI Gateway: create it in the dashboard and store/load provider credentials.",
+    "  - AI Gateway: create an authenticated Gateway with Unified Billing credits and no",
   );
-  console.log("  - Set the secret(s) printed above for your chosen LLM mode.");
+  console.log("    provider keys. There is no provider credential to configure.");
   console.log(
     "  - Embeddings (semantic dedup & search): EMBEDDING_MODEL/SEMANTIC_DEDUP_*/SEARCH_RATE_PER_MIN",
   );
@@ -396,6 +479,7 @@ async function main(): Promise<void> {
   const created: string[] = [];
   const reused: string[] = [];
 
+  toml = await resetForeignInstance(toml);
   toml = await ensureD1(toml, created, reused);
   toml = await ensureKv(toml, created, reused);
 

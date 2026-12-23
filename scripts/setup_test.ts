@@ -1,9 +1,11 @@
 import { assertEquals, assertNotEquals } from "@std/assert";
 import {
+  detectInstanceOwnership,
   extractDatabaseId,
   extractKvId,
   findExistingD1Id,
   findExistingKvId,
+  INSTANCE_VARS,
   patchD1DatabaseId,
   patchKvNamespaceId,
   queueExistsInList,
@@ -11,6 +13,7 @@ import {
   readD1DatabaseId,
   readKvNamespaceId,
   readVarValue,
+  resetInstanceConfig,
   vectorizeIndexExistsInList,
 } from "./setup.ts";
 
@@ -254,4 +257,44 @@ Deno.test("r2BucketExistsInList: does not match a substring of the creation_date
 Deno.test("r2BucketExistsInList: returns false for empty/unparseable output", () => {
   assertEquals(r2BucketExistsInList("", "clipfeed-images"), false);
   assertEquals(r2BucketExistsInList("some unrelated wrangler output", "clipfeed-images"), false);
+});
+
+// --- Foreign instance detection, against the committed wrangler.toml ---
+
+const COMMITTED_TOML = await Deno.readTextFile(new URL("../wrangler.toml", import.meta.url));
+const COMMITTED_D1 = readD1DatabaseId(COMMITTED_TOML)!;
+const COMMITTED_KV = readKvNamespaceId(COMMITTED_TOML)!;
+
+Deno.test("detectInstanceOwnership: tells the owner's account from a fork's", () => {
+  const detect = (d1: string[], kv: string[]) => detectInstanceOwnership(COMMITTED_TOML, d1, kv);
+  assertEquals(detect(["other", COMMITTED_D1], [COMMITTED_KV]), "own");
+  assertEquals(detect(["other"], []), "foreign");
+  assertEquals(detect([COMMITTED_D1], []), "mixed");
+});
+
+Deno.test("detectInstanceOwnership: placeholders are not foreign ids", () => {
+  assertEquals(detectInstanceOwnership(FIXTURE_TOML, [], []), "own");
+  const halfDone = patchD1DatabaseId(FIXTURE_TOML, "mine");
+  assertEquals(detectInstanceOwnership(halfDone, ["mine"], []), "own");
+  assertEquals(detectInstanceOwnership(halfDone, [], []), "foreign");
+});
+
+Deno.test("resetInstanceConfig: clears instance values so setup can provision a fork", () => {
+  const reset = resetInstanceConfig(COMMITTED_TOML);
+  assertEquals(readD1DatabaseId(reset), "PLACEHOLDER");
+  assertEquals(readKvNamespaceId(reset), "PLACEHOLDER");
+  for (const key of INSTANCE_VARS) assertEquals(readVarValue(reset, key), "", key);
+
+  const patched = patchKvNamespaceId(patchD1DatabaseId(reset, "new-d1"), "new-kv");
+  assertEquals(readD1DatabaseId(patched), "new-d1");
+  assertEquals(readKvNamespaceId(patched), "new-kv");
+});
+
+Deno.test("resetInstanceConfig: changes only those lines", () => {
+  const before = COMMITTED_TOML.split("\n");
+  const after = resetInstanceConfig(COMMITTED_TOML).split("\n");
+  assertEquals(after.length, before.length);
+  const changed = before.filter((line, i) => line !== after[i]).map((l) => l.split(/\s*=/)[0]);
+  const allowed = new Set<string>([...INSTANCE_VARS, "database_id", "id"]);
+  assertEquals(changed.filter((key) => !allowed.has(key)), []);
 });

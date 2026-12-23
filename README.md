@@ -75,10 +75,13 @@ is tied to a specific account, domain, or Access team.
    `clipfeed-embeddings` Vectorize index + its `added_at` metadata index (see
    [Semantic dedup & search](docs/semantic-search.md)), and the `clipfeed-images` R2 bucket (see
    [Article images](docs/architecture.md#article-images)), patches `wrangler.toml` with your real
-   D1/KV ids, and applies migrations to the remote database. It never commits that patch for you;
-   review and commit it yourself. **Run this before merging a PR that touched `wrangler.toml`'s
-   `[[r2_buckets]]`/`[[vectorize]]` entries** — those bindings fail deploy if the underlying
-   resource doesn't exist yet.
+   D1/KV ids, and applies migrations to the remote database. The committed file holds the values of
+   the upstream instance; when its ids are not in your account, setup replaces them and clears
+   `PUBLIC_BASE_URL`, `REPO_URL`, `TELEGRAM_CHANNEL_ID`, `TELEGRAM_CHANNEL_URL`,
+   `TURNSTILE_SITE_KEY` and `CONTACT_EMAIL`, so set your own afterwards. It never commits that patch
+   for you; review and commit it yourself. **Run this before merging a PR that touched
+   `wrangler.toml`'s `[[r2_buckets]]`/`[[vectorize]]` entries** — those bindings fail deploy if the
+   underlying resource doesn't exist yet.
 3. In Cloudflare AI Gateway, create or select an authenticated Gateway, load
    [Unified Billing credits](https://developers.cloudflare.com/ai-gateway/features/unified-billing/),
    and set **Workers AI Billing → Unified billing**. Leave **Require provider credentials** off and
@@ -103,8 +106,8 @@ is tied to a specific account, domain, or Access team.
    verified Cloudflare Access identity and **fails closed** until that's set up — meaning **you, the
    owner, can't add an article yet either.** Setting up Access (see
    [docs/security.md](docs/security.md)) is the last, required step, not an optional hardening pass.
-6. Set these after attaching your domain — both are `[vars]`, left as `""` by default (per the
-   forkability policy), so nothing here is owner-specific until you fill them in yourself:
+6. Set these after attaching your domain — both are `[vars]`, cleared by `deno task setup` in a fork
+   until you fill them in yourself:
    - **`PUBLIC_BASE_URL`** — set it to the exact custom domain from step 5 (e.g.
      `https://your-domain.com`, no trailing slash). Used to build links back to the app in Telegram
      messages (see [docs/telegram.md](docs/telegram.md)): the drip post's card link and the digest
