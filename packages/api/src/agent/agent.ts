@@ -8,11 +8,8 @@ import {
   rankCandidates,
   selectHackerNewsPicks,
 } from "./ranking.ts";
-import { findArticleIdByUrl, insertPendingArticle } from "../articles/db.ts";
-import { enqueueArticleJob } from "../pipeline/queue.ts";
-import { sourceFromUrl } from "../articles/validation.ts";
+import { savePickedCandidate } from "./save-pick.ts";
 import { type AgentRunTrigger, recordAgentRun } from "./agent-run-tracker.ts";
-import { normalizePublishedAt } from "../pipeline/publishedDate.ts";
 
 // Structured, category-level stage log for the agent job — counts and ids
 // only, never candidate titles/snippets or credentials.
@@ -123,43 +120,8 @@ export async function runAgentJob(
   let mainPicksRun = 0;
   let hnPicksRun = 0;
   for (const { candidate: pick, feed } of orderedPicks) {
-    // Idempotency backstop: buildCandidatePool already excludes URLs that
-    // exist in D1 as of the pool query, but re-check right before insert in
-    // case of same-run duplicates (two picks canonicalizing to one URL
-    // slipping past dedupe) — cheap, and guarantees no double-insert.
-    const existingId = await findArticleIdByUrl(env.DB, pick.url);
-    if (existingId) continue;
-
-    const id = crypto.randomUUID();
-    // Task 62: an RSS candidate's own publishedAt — for Hacker News
-    // specifically this is when the story was POSTED TO HN, not when the
-    // linked article itself was published, so it's a fallback baseline
-    // only. The pipeline's own extraction stage (extract.ts) gets a second,
-    // more authoritative look at the actual page's metadata once this
-    // article is processed, and overwrites this value when it finds one
-    // (see PipelineSuccessUpdate.publishedAt / markArticleReady).
-    await insertPendingArticle(env.DB, {
-      id,
-      url: pick.url,
-      title: pick.title,
-      source: sourceFromUrl(pick.url),
-      tags: [pick.sourceId],
-      added_via: "agent",
-      added_at: new Date().toISOString(),
-      published_at: normalizePublishedAt(pick.publishedAt) ?? undefined,
-    });
-
-    // Sequential, not parallel — stays well inside CPU limits. The
-    // pipeline's own daily-budget check handles exhaustion mid-run: once
-    // the budget runs out, remaining picks land as 'failed: daily-limit',
-    // same as any other over-budget save (see pipeline.ts). No ExecutionContext
-    // is threaded through here — this whole job already runs inside a
-    // waitUntil()'d task at every call site (cron, manual trigger, /scrape),
-    // so when JOBS isn't configured, enqueueArticleJob's fallback just awaits
-    // the pipeline inline, same as it always has; when JOBS *is* configured
-    // (the intended path), each pick is a fast enqueue and this loop finishes
-    // quickly, matching the "fetch+rank only" goal for this job's own runtime.
-    await enqueueArticleJob(env, undefined, { kind: "process", articleId: id });
+    // Sequential, not parallel — stays well inside CPU limits.
+    if (!await savePickedCandidate(env, pick)) continue;
     picksRun += 1;
     if (feed === "hn") hnPicksRun += 1;
     else mainPicksRun += 1;

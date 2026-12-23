@@ -1,14 +1,16 @@
 import "../env.d.ts";
 import { assertEquals } from "@std/assert";
 import {
-  DEFAULT_PUBLISH_HN_MAX_PER_DAY,
   DEFAULT_PUBLISH_MAX_PER_DAY,
+  DEFAULT_PUBLISH_SECURITY_MAX_PER_DAY,
   isPublishEnabled,
+  isSecurityStreamActive,
   isWithinPublishWindow,
   MAX_PHOTO_BYTES,
   photoDimensionsWithinLimits,
   publishArticleNow,
   publishNextArticle,
+  publishStreamForTick,
   runPublishJob,
   utcDayStartIso,
 } from "./telegram-publish.ts";
@@ -149,8 +151,8 @@ function publishCountKey(dateIso: string): string {
   return `published:${dateIso.slice(0, 10)}`;
 }
 
-function publishHnCountKey(dateIso: string): string {
-  return `published-hn:${dateIso.slice(0, 10)}`;
+function publishSecurityCountKey(dateIso: string): string {
+  return `published-security:${dateIso.slice(0, 10)}`;
 }
 
 function makeEnv(overrides: Partial<Env> = {}): Env {
@@ -726,43 +728,55 @@ Deno.test("publishNextArticle: the cap resets across a UTC day boundary", async 
   }
 });
 
-// --- Separate Hacker News Telegram stream ---
+// --- Security stream ---
 
-Deno.test("publishNextArticle: general and HN streams are disjoint and keep their own ordering", async () => {
+Deno.test("publishNextArticle: general and security streams are disjoint and keep their own ordering", async () => {
   const stub = stubTelegramFetch();
   try {
     const db = new FakeD1();
     insertReadyArticle(db, { id: "regular-older", added_at: TODAY_EARLY, tags: ["tech"] });
-    insertReadyArticle(db, { id: "hn-older", added_at: "2026-01-02T02:00:00.000Z", tags: ["hn"] });
-    insertReadyArticle(db, { id: "hn-newer", added_at: TODAY_LATE, tags: ["hn", "ai"] });
+    insertReadyArticle(db, {
+      id: "sec-older",
+      added_at: "2026-01-02T02:00:00.000Z",
+      tags: ["thehackernews", "security-alert"],
+    });
+    insertReadyArticle(db, {
+      id: "sec-newer",
+      added_at: TODAY_LATE,
+      tags: ["thehackernews", "security-alert", "ai"],
+    });
     const env = makeEnv({ DB: db as unknown as D1Database });
 
     const general = await publishNextArticle(env, CONFIG, NOW_MS, "general");
     assertEquals(general, { kind: "published", articleId: "regular-older" });
-    const hn = await publishNextArticle(env, CONFIG, NOW_MS, "hn");
-    assertEquals(hn, { kind: "published", articleId: "hn-older" });
-    const hnNext = await publishNextArticle(env, CONFIG, NOW_MS, "hn");
-    assertEquals(hnNext, { kind: "published", articleId: "hn-newer" });
+    const security = await publishNextArticle(env, CONFIG, NOW_MS, "security");
+    assertEquals(security, { kind: "published", articleId: "sec-older" });
+    const securityNext = await publishNextArticle(env, CONFIG, NOW_MS, "security");
+    assertEquals(securityNext, { kind: "published", articleId: "sec-newer" });
 
     assertEquals(
       db.rows.find((r) => r.id === "regular-older")!.telegram_published_at,
       utcIso(NOW_MS),
     );
-    assertEquals(db.rows.find((r) => r.id === "hn-older")!.telegram_published_at, utcIso(NOW_MS));
-    assertEquals(db.rows.find((r) => r.id === "hn-newer")!.telegram_published_at, utcIso(NOW_MS));
+    assertEquals(db.rows.find((r) => r.id === "sec-older")!.telegram_published_at, utcIso(NOW_MS));
+    assertEquals(db.rows.find((r) => r.id === "sec-newer")!.telegram_published_at, utcIso(NOW_MS));
   } finally {
     stub.restore();
   }
 });
 
-Deno.test("publishNextArticle: HN stream counts against PUBLISH_HN_MAX_PER_DAY only, never the general cap", async () => {
+Deno.test("publishNextArticle: security stream counts against PUBLISH_SECURITY_MAX_PER_DAY only, never the general cap", async () => {
   const stub = stubTelegramFetch();
   try {
     const db = new FakeD1();
-    insertReadyArticle(db, { id: "hn1", added_at: TODAY_EARLY, tags: ["hn"] });
+    insertReadyArticle(db, {
+      id: "sec1",
+      added_at: TODAY_EARLY,
+      tags: ["thehackernews", "security-alert"],
+    });
     insertReadyArticle(db, { id: "regular", added_at: TODAY_EARLY });
     const env = makeEnv({ DB: db as unknown as D1Database });
-    // General cap is already full, but the HN stream has its own budget.
+    // General cap is already full, but the security stream has its own budget.
     await env.CACHE.put(publishCountKey(utcIso(NOW_MS)), String(DEFAULT_PUBLISH_MAX_PER_DAY));
 
     assertEquals(
@@ -770,10 +784,10 @@ Deno.test("publishNextArticle: HN stream counts against PUBLISH_HN_MAX_PER_DAY o
       { kind: "cap-reached", maxPerDay: DEFAULT_PUBLISH_MAX_PER_DAY },
     );
     assertEquals(
-      await publishNextArticle(env, CONFIG, NOW_MS, "hn"),
-      { kind: "published", articleId: "hn1" },
+      await publishNextArticle(env, CONFIG, NOW_MS, "security"),
+      { kind: "published", articleId: "sec1" },
     );
-    assertEquals(await env.CACHE.get(publishHnCountKey(utcIso(NOW_MS))), "1");
+    assertEquals(await env.CACHE.get(publishSecurityCountKey(utcIso(NOW_MS))), "1");
     assertEquals(
       await env.CACHE.get(publishCountKey(utcIso(NOW_MS))),
       String(DEFAULT_PUBLISH_MAX_PER_DAY),
@@ -783,21 +797,25 @@ Deno.test("publishNextArticle: HN stream counts against PUBLISH_HN_MAX_PER_DAY o
   }
 });
 
-Deno.test("publishNextArticle: HN cap reached does not block the general stream, and decrements only its own budget", async () => {
+Deno.test("publishNextArticle: security cap reached does not block the general stream, and decrements only its own budget", async () => {
   const stub = stubTelegramFetch();
   try {
     const db = new FakeD1();
-    insertReadyArticle(db, { id: "hn1", added_at: TODAY_EARLY, tags: ["hn"] });
+    insertReadyArticle(db, {
+      id: "sec1",
+      added_at: TODAY_EARLY,
+      tags: ["thehackernews", "security-alert"],
+    });
     insertReadyArticle(db, { id: "regular", added_at: TODAY_EARLY });
     const env = makeEnv({ DB: db as unknown as D1Database });
     await env.CACHE.put(
-      publishHnCountKey(utcIso(NOW_MS)),
-      String(DEFAULT_PUBLISH_HN_MAX_PER_DAY),
+      publishSecurityCountKey(utcIso(NOW_MS)),
+      String(DEFAULT_PUBLISH_SECURITY_MAX_PER_DAY),
     );
 
     assertEquals(
-      await publishNextArticle(env, CONFIG, NOW_MS, "hn"),
-      { kind: "cap-reached", maxPerDay: DEFAULT_PUBLISH_HN_MAX_PER_DAY },
+      await publishNextArticle(env, CONFIG, NOW_MS, "security"),
+      { kind: "cap-reached", maxPerDay: DEFAULT_PUBLISH_SECURITY_MAX_PER_DAY },
     );
     assertEquals(
       await publishNextArticle(env, CONFIG, NOW_MS, "general"),
@@ -805,30 +823,34 @@ Deno.test("publishNextArticle: HN cap reached does not block the general stream,
     );
     assertEquals(await env.CACHE.get(publishCountKey(utcIso(NOW_MS))), "1");
     assertEquals(
-      await env.CACHE.get(publishHnCountKey(utcIso(NOW_MS))),
-      String(DEFAULT_PUBLISH_HN_MAX_PER_DAY),
+      await env.CACHE.get(publishSecurityCountKey(utcIso(NOW_MS))),
+      String(DEFAULT_PUBLISH_SECURITY_MAX_PER_DAY),
     );
   } finally {
     stub.restore();
   }
 });
 
-Deno.test("publishNextArticle: custom PUBLISH_HN_MAX_PER_DAY is honored and 0 disables HN drip", async () => {
+Deno.test("publishNextArticle: custom PUBLISH_SECURITY_MAX_PER_DAY is honored and 0 disables the stream", async () => {
   const stub = stubTelegramFetch();
   try {
     const db = new FakeD1();
-    insertReadyArticle(db, { id: "hn1", added_at: TODAY_EARLY, tags: ["hn"] });
-    const env = makeEnv({ DB: db as unknown as D1Database, PUBLISH_HN_MAX_PER_DAY: "0" });
+    insertReadyArticle(db, {
+      id: "sec1",
+      added_at: TODAY_EARLY,
+      tags: ["thehackernews", "security-alert"],
+    });
+    const env = makeEnv({ DB: db as unknown as D1Database, PUBLISH_SECURITY_MAX_PER_DAY: "0" });
     assertEquals(
-      await publishNextArticle(env, CONFIG, NOW_MS, "hn"),
+      await publishNextArticle(env, CONFIG, NOW_MS, "security"),
       { kind: "cap-reached", maxPerDay: 0 },
     );
-    assertEquals(db.rows.find((r) => r.id === "hn1")!.telegram_published_at, null);
+    assertEquals(db.rows.find((r) => r.id === "sec1")!.telegram_published_at, null);
 
-    const env2 = makeEnv({ DB: db as unknown as D1Database, PUBLISH_HN_MAX_PER_DAY: "1" });
-    await env2.CACHE.put(publishHnCountKey(utcIso(NOW_MS)), "1");
+    const env2 = makeEnv({ DB: db as unknown as D1Database, PUBLISH_SECURITY_MAX_PER_DAY: "1" });
+    await env2.CACHE.put(publishSecurityCountKey(utcIso(NOW_MS)), "1");
     assertEquals(
-      await publishNextArticle(env2, CONFIG, NOW_MS, "hn"),
+      await publishNextArticle(env2, CONFIG, NOW_MS, "security"),
       { kind: "cap-reached", maxPerDay: 1 },
     );
   } finally {
@@ -889,51 +911,84 @@ Deno.test("runPublishJob: publishes when Telegram is configured, enabled, and th
   }
 });
 
-Deno.test("runPublishJob: publishes one general and one HN post in the same tick, with independent counters", async () => {
+const CONFIGURED = {
+  TELEGRAM_BOT_TOKEN: "t",
+  TELEGRAM_WEBHOOK_SECRET: "s",
+  TELEGRAM_OWNER_CHAT_ID: "999",
+  PUBLISH_ENABLED: "true",
+};
+
+Deno.test("publishStreamForTick: streams alternate every 15 minutes", () => {
+  const at = (minute: string) => publishStreamForTick(Date.parse(`2026-01-02T10:${minute}:00Z`));
+  assertEquals(["00", "15", "30", "45"].map(at), ["general", "security", "general", "security"]);
+});
+
+Deno.test("runPublishJob: sends one post per tick, taking turns between the streams", async () => {
   const stub = stubTelegramFetch();
   try {
     const db = new FakeD1();
     insertReadyArticle(db, { id: "regular", added_at: TODAY_EARLY });
-    insertReadyArticle(db, { id: "hn1", added_at: TODAY_EARLY, tags: ["hn"] });
-    const env = makeEnv({
-      DB: db as unknown as D1Database,
-      TELEGRAM_BOT_TOKEN: "t",
-      TELEGRAM_WEBHOOK_SECRET: "s",
-      TELEGRAM_OWNER_CHAT_ID: "999",
-      PUBLISH_ENABLED: "true",
+    insertReadyArticle(db, {
+      id: "sec1",
+      added_at: TODAY_EARLY,
+      tags: ["thehackernews", "security-alert"],
     });
-    await runPublishJob(env, NOW_MS);
+    const env = makeEnv({ DB: db as unknown as D1Database, ...CONFIGURED });
+    const published = (id: string) => db.rows.find((r) => r.id === id)!.telegram_published_at;
+    const quarterPast = Date.parse("2026-01-02T10:15:00.000Z");
+
+    await runPublishJob(env, quarterPast);
+    assertEquals(stub.calls.length, 1);
+    assertEquals(published("sec1"), utcIso(quarterPast));
+    assertEquals(published("regular"), null);
+
+    // The security queue is empty now: its next turn stays silent.
+    await runPublishJob(env, Date.parse("2026-01-02T10:45:00.000Z"));
+    assertEquals(stub.calls.length, 1);
+
+    const halfPast = Date.parse("2026-01-02T10:30:00.000Z");
+    await runPublishJob(env, halfPast);
     assertEquals(stub.calls.length, 2);
-    assertEquals(db.rows.find((r) => r.id === "regular")!.telegram_published_at, utcIso(NOW_MS));
-    assertEquals(db.rows.find((r) => r.id === "hn1")!.telegram_published_at, utcIso(NOW_MS));
-    assertEquals(await env.CACHE.get(publishCountKey(utcIso(NOW_MS))), "1");
-    assertEquals(await env.CACHE.get(publishHnCountKey(utcIso(NOW_MS))), "1");
+    assertEquals(published("regular"), utcIso(halfPast));
+    assertEquals(await env.CACHE.get(publishCountKey(utcIso(halfPast))), "1");
+    assertEquals(await env.CACHE.get(publishSecurityCountKey(utcIso(halfPast))), "1");
   } finally {
     stub.restore();
   }
 });
 
-Deno.test("runPublishJob: one full stream still publishes from the other stream", async () => {
+Deno.test("publishNextArticle: hn articles belong to neither stream, other thehackernews articles to the general one", async () => {
   const stub = stubTelegramFetch();
   try {
     const db = new FakeD1();
-    insertReadyArticle(db, { id: "regular", added_at: TODAY_EARLY });
-    insertReadyArticle(db, { id: "hn1", added_at: TODAY_EARLY, tags: ["hn"] });
-    const env = makeEnv({
-      DB: db as unknown as D1Database,
-      TELEGRAM_BOT_TOKEN: "t",
-      TELEGRAM_WEBHOOK_SECRET: "s",
-      TELEGRAM_OWNER_CHAT_ID: "999",
-      PUBLISH_ENABLED: "true",
+    insertReadyArticle(db, { id: "yc", added_at: TODAY_EARLY, tags: ["hn"] });
+    insertReadyArticle(db, { id: "lookalike", added_at: TODAY_EARLY, tags: ["security-alert"] });
+    insertReadyArticle(db, { id: "thn-other", added_at: TODAY_LATE, tags: ["thehackernews"] });
+    const env = makeEnv({ DB: db as unknown as D1Database });
+
+    assertEquals(await publishNextArticle(env, CONFIG, NOW_MS, "security"), { kind: "empty" });
+    assertEquals(await publishNextArticle(env, CONFIG, NOW_MS, "general"), {
+      kind: "published",
+      articleId: "lookalike",
     });
-    await env.CACHE.put(publishCountKey(utcIso(NOW_MS)), String(DEFAULT_PUBLISH_MAX_PER_DAY));
-    await runPublishJob(env, NOW_MS);
-    assertEquals(stub.calls.length, 1);
-    assertEquals(db.rows.find((r) => r.id === "regular")!.telegram_published_at, null);
-    assertEquals(db.rows.find((r) => r.id === "hn1")!.telegram_published_at, utcIso(NOW_MS));
+    assertEquals(await publishNextArticle(env, CONFIG, NOW_MS, "general"), {
+      kind: "published",
+      articleId: "thn-other",
+    });
+    assertEquals(await publishNextArticle(env, CONFIG, NOW_MS, "general"), { kind: "empty" });
   } finally {
     stub.restore();
   }
+});
+
+Deno.test("isSecurityStreamActive: needs Telegram, the switch, an open window and a non-zero cap", () => {
+  const active = (overrides: Partial<Env>, at = "2026-01-02T10:00:00Z") =>
+    isSecurityStreamActive(makeEnv(overrides), Date.parse(at));
+  assertEquals(active(CONFIGURED), true);
+  assertEquals(active({}), false);
+  assertEquals(active({ ...CONFIGURED, PUBLISH_ENABLED: "false" }), false);
+  assertEquals(active({ ...CONFIGURED, PUBLISH_SECURITY_MAX_PER_DAY: "0" }), false);
+  assertEquals(active(CONFIGURED, "2026-01-02T22:00:00Z"), false);
 });
 
 Deno.test("runPublishJob: does nothing outside the publish window, even with a ready article waiting", async () => {
@@ -1194,28 +1249,32 @@ Deno.test("publishArticleNow: sends via sendPhoto when a stored image is within 
   }
 });
 
-Deno.test("publishArticleNow: an HN-tagged manual article bypasses both caps and touches neither counter", async () => {
+Deno.test("publishArticleNow: a security-tagged manual article bypasses both caps and touches neither counter", async () => {
   const stub = stubTelegramFetch();
   try {
     const db = new FakeD1();
-    insertReadyArticle(db, { id: "hn-manual", added_at: TODAY_EARLY, tags: ["hn"] });
+    insertReadyArticle(db, {
+      id: "sec-manual",
+      added_at: TODAY_EARLY,
+      tags: ["thehackernews", "security-alert"],
+    });
     const env = makeEnv({ DB: db as unknown as D1Database });
     await env.CACHE.put(publishCountKey(utcIso(NOW_MS)), String(DEFAULT_PUBLISH_MAX_PER_DAY));
     await env.CACHE.put(
-      publishHnCountKey(utcIso(NOW_MS)),
-      String(DEFAULT_PUBLISH_HN_MAX_PER_DAY),
+      publishSecurityCountKey(utcIso(NOW_MS)),
+      String(DEFAULT_PUBLISH_SECURITY_MAX_PER_DAY),
     );
 
-    const outcome = await publishArticleNow(env, CONFIG, "hn-manual", NOW_MS);
-    assertEquals(outcome, { kind: "published", articleId: "hn-manual" });
+    const outcome = await publishArticleNow(env, CONFIG, "sec-manual", NOW_MS);
+    assertEquals(outcome, { kind: "published", articleId: "sec-manual" });
     assertEquals(stub.calls.length, 1);
     assertEquals(
       await env.CACHE.get(publishCountKey(utcIso(NOW_MS))),
       String(DEFAULT_PUBLISH_MAX_PER_DAY),
     );
     assertEquals(
-      await env.CACHE.get(publishHnCountKey(utcIso(NOW_MS))),
-      String(DEFAULT_PUBLISH_HN_MAX_PER_DAY),
+      await env.CACHE.get(publishSecurityCountKey(utcIso(NOW_MS))),
+      String(DEFAULT_PUBLISH_SECURITY_MAX_PER_DAY),
     );
   } finally {
     stub.restore();

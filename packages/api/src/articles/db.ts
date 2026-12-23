@@ -1453,7 +1453,16 @@ export interface PublishCandidate {
   image_height: number | null;
 }
 
-export type PublishQueueScope = "all" | "hn" | "non-hn";
+export type PublishQueueScope = "all" | "general" | "security";
+
+// Set by the security feed job on The Hacker News articles it accepted (see
+// agent/security-feed.ts).
+export const SECURITY_ALERT_TAG = "security-alert";
+
+// The source tag is required too: the summary model may suggest
+// "security-alert" as a topic tag for an article from another site.
+const SECURITY_STREAM_SQL =
+  `(COALESCE(tags, '') LIKE '%"${SECURITY_ALERT_TAG}"%' AND COALESCE(tags, '') LIKE '%"thehackernews"%')`;
 
 // Oldest un-drip-published 'ready' article, non-archived, added within the
 // given window (today's UTC calendar day — see telegram-publish.ts's
@@ -1462,20 +1471,20 @@ export type PublishQueueScope = "all" | "hn" | "non-hn";
 // listRecentReadyArticles) is skipped in favor of the next-oldest instead
 // of stalling the whole drip queue behind one bad row.
 //
-// `scope` splits the two independent Telegram streams: HN-tagged articles
-// (`tags` contains the exact JSON string "hn", same tag the agent writes
-// for sources.json's `hn` entry) are published under their own daily cap,
-// while every other article stays in the general stream. `all` preserves
-// the pre-split single-queue behavior for callers/tests that need it.
+// `scope` splits the two independent Telegram streams. "security" holds The
+// Hacker News findings accepted by the security feed job. "general" holds
+// everything else except Hacker News (`hn` tag, news.ycombinator.com), which
+// has its own feed on the site and is not sent to Telegram by the drip.
+// `all` applies no filter.
 export async function getNextPublishCandidate(
   db: D1Database,
   sinceIso: string,
   scope: PublishQueueScope = "all",
 ): Promise<PublishCandidate | null> {
-  const tagFilter = scope === "hn"
-    ? ` AND tags LIKE '%"hn"%'`
-    : scope === "non-hn"
-    ? ` AND COALESCE(tags, '') NOT LIKE '%"hn"%'`
+  const tagFilter = scope === "security"
+    ? ` AND ${SECURITY_STREAM_SQL}`
+    : scope === "general"
+    ? ` AND COALESCE(tags, '') NOT LIKE '%"hn"%' AND NOT ${SECURITY_STREAM_SQL}`
     : "";
   const result = await db.prepare(
     `SELECT id, url, source, faithfulness_verdict, summary_json, image_key, image_width, image_height FROM articles

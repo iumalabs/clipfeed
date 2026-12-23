@@ -1,6 +1,6 @@
 # Telegram bot
 
-Optional capture path + drip publishing every 30 minutes, entirely separate from the extension/SPA.
+Optional capture path + drip publishing every 15 minutes, entirely separate from the extension/SPA.
 Send the bot a link and it saves the article the same way the web UI does. Instead of a once-daily
 wall-of-text digest, ClipFeed publishes up to **two standalone posts per tick** — one from the
 regular queue and one from the separate Hacker News queue — title, TL;DR, key points, and a link to
@@ -51,8 +51,8 @@ Plus `[vars]`, all optional:
   human-facing join link for a public channel. Only a well-formed `https://t.me/<name>` URL renders
   the banner — leave it unset to omit the banner entirely.
 - `PUBLISH_START_HOUR_UTC` / `PUBLISH_END_HOUR_UTC` (defaults `4` / `18`), `PUBLISH_ENABLED`
-  (default `true`), `PUBLISH_MAX_PER_DAY` (default `20`, general non-HN queue), and
-  `PUBLISH_HN_MAX_PER_DAY` (default `15`, independent HN queue; `0` disables HN drip posts) — see
+  (default `true`), `PUBLISH_MAX_PER_DAY` (default `20`, general queue), and
+  `PUBLISH_SECURITY_MAX_PER_DAY` (default `15`, independent security queue; `0` disables it) — see
   [Drip publishing (cron)](#drip-publishing-cron) below.
 
 ## Setup
@@ -105,8 +105,8 @@ works before you've set anything else up. To publish to a channel instead:
    [@userinfobot](https://t.me/userinfobot) to get it). Either a `[vars]` entry in `wrangler.toml`
    or a secret works; it isn't sensitive.
 
-Once set, both drip streams (including HN posts) and `/publish` post there instead of your DM. Clear
-it back to `""` to revert to DMs. Manual `/publish` advances the general (non-HN) queue.
+Once set, both drip streams and `/publish` post there instead of your DM. Clear it back to `""` to
+revert to DMs. Manual `/publish` advances the general queue.
 
 **Finding your chat id:** message your bot at least once (anything — even just `/start`), then run:
 
@@ -128,14 +128,14 @@ deno task telegram:setup                    # re-registers the webhook once you 
 
 ## Drip publishing (cron)
 
-`wrangler.toml`'s `[triggers]` section runs a single cron **every 30 minutes**. The scraping agent
-(see [Daily scraping agent](scraping-agent.md) below) dispatches once at each of
-`AGENT_HOUR_UTC`/`AGENT_HOUR_UTC_2`; the drip publish job runs on **every** tick instead of specific
-hours, gated by its own window:
+`wrangler.toml`'s `[triggers]` section runs a single cron **every 15 minutes**. The drip publish job
+runs on every tick, gated by its own window. The scraping agent (see
+[Daily scraping agent](scraping-agent.md) below), the security feed poll and the healing sweep run
+only on the `:00` and `:30` ticks.
 
 ```
 [triggers]
-crons = ["*/30 * * * *"]
+crons = ["*/15 * * * *"]
 ```
 
 On every enabled tick (window or not — see below), ClipFeed first sweeps: any `ready`, non-archived,
@@ -143,23 +143,53 @@ still-unpublished article added **before the current UTC day** is marked as skip
 than left to queue forever (Task 37 — see
 [Today-only selection and stale articles](#today-only-selection-and-stale-articles) below). Then, if
 the current UTC hour falls inside `[PUBLISH_START_HOUR_UTC, PUBLISH_END_HOUR_UTC)` and
-`PUBLISH_ENABLED` isn't the literal `"false"`, ClipFeed advances **two independent queues**:
+`PUBLISH_ENABLED` isn't the literal `"false"`, ClipFeed advances **one of two independent queues**.
+They take turns, so posts are spread evenly instead of arriving in pairs:
 
-- the **general queue** picks the oldest `ready`, non-archived, not-yet-published article added **on
-  the current UTC day** whose tags do not contain `hn`, up to `PUBLISH_MAX_PER_DAY` sends;
-- the **Hacker News queue** picks the oldest such article whose tags contain `hn`, up to
-  `PUBLISH_HN_MAX_PER_DAY` sends, with its own counter and no effect on the general cap.
+- the **general queue** goes at `:00` and `:30`. It picks the oldest `ready`, non-archived,
+  not-yet-published article added **on the current UTC day** that belongs to neither the security
+  queue nor the Hacker News feed (`hn` tag), up to `PUBLISH_MAX_PER_DAY` sends;
+- the **security queue** goes at `:15` and `:45`. It picks the oldest such article found by the
+  [security stream](#security-stream-the-hacker-news), up to `PUBLISH_SECURITY_MAX_PER_DAY` sends,
+  with its own counter and no effect on the general cap.
+
+If a queue is empty on its turn, nothing is sent and the other queue does not take the slot.
+Articles from Hacker News (`news.ycombinator.com`) stay in their own feed on the site and are not
+posted by the drip.
+
+Keep the cron at 15 minutes: with `*/30` the security queue never gets a turn.
 
 Both streams post the same standalone format (title in bold, the TL;DR, the key-point bullets, a
 "Читать полностью →" link to its card via `PUBLIC_BASE_URL + "/a/<id>"` — a real path, not a hash
 fragment; see [Link previews](#link-previews-get-aid) below — and a plain-text source line with just
 the domain). Each message therefore contains **exactly one** link, the ClipFeed card, so Telegram's
-own link-preview crawler builds its preview from that card instead of the original article. A tick
-can send one post from each stream (up to two messages), and a failure or skip in one stream never
-blocks the other. With the stock config that is up to `25` general + `15` HN = `40` drip posts per
-UTC day (roughly double the previous volume), bounded independently by the caps and the 2–18 UTC
-window. An article is marked published the moment it's posted (or skipped — see below) so it's never
-sent twice, even across restarts or config changes.
+own link-preview crawler builds its preview from that card instead of the original article. With the
+stock config that is up to `25` general + `15` security = `40` drip posts per UTC day, bounded
+independently by the caps and the 2–18 UTC window. An article is marked published the moment it's
+posted (or skipped — see below) so it's never sent twice, even across restarts or config changes.
+
+## Security stream (The Hacker News)
+
+The security queue carries fresh vulnerabilities, exploits, breaches, malware and threat research
+from [The Hacker News](https://thehackernews.com) (source id `thehackernews`). This is a different
+site from Hacker News (`news.ycombinator.com`, source id `hn`).
+
+Every 30 minutes inside the publish window ClipFeed fetches that feed, applies the same dedup and
+block rules as the scraping agent, and asks Clef Flash what each new article is about. Specific
+vulnerabilities, attacks and technical findings are saved with the `security-alert` tag and go
+through the normal pipeline. Digests, sponsored posts, guides, opinion, court cases and product news
+are left out; the scraping agent can still pick those for the general feed.
+
+An article is accepted when the combined probability of the finding categories reaches `0.55`
+(`SECURITY_FINDING_THRESHOLD` in `packages/api/src/agent/security-feed.ts`). The value was set on 50
+hand-labelled feed items from December 2026. Unwanted items scored at most 0.50 and wanted ones at
+least 0.56, so treat it as a starting point and not as a measured error rate. If the feed or the
+model is unavailable, nothing is saved and the next poll tries again.
+
+Polling needs a configured Telegram bot, `PUBLISH_ENABLED`, and `PUBLISH_SECURITY_MAX_PER_DAY` above
+`0`. News published overnight is picked up when the window opens. Saved articles count towards
+`DAILY_SUMMARY_LIMIT`. Removing `thehackernews` from `packages/api/sources.json` turns the stream
+off.
 
 ## Immediate publish for manually-added articles
 
@@ -171,37 +201,38 @@ it wait in the same queue as agent-picked articles. The hook fires once, right a
 `sendPhoto`/`sendMessage` logic as the drip queue itself, see above), for both a fresh pipeline run
 and a resummarize. It bypasses `PUBLISH_START_HOUR_UTC`/`PUBLISH_END_HOUR_UTC` (same precedent as
 the owner-only `/publish` command) **and, unlike the `/publish` command, is also exempt from both
-`PUBLISH_MAX_PER_DAY` and `PUBLISH_HN_MAX_PER_DAY`** — the owner explicitly chose to save and post
-this one article right now, so it's a separate, uncapped action rather than a slot drawn from either
-drip queue's daily budget: it never gets blocked by an already-exhausted cap, and sending it never
-counts against either cap for the rest of the day. It still respects the faithfulness-fail skip — a
-likely-inaccurate summary still never gets posted, cap or no cap. Articles added via the extension,
-the daily scraping agent, or Telegram's own URL-drop stay on the regular drip (and its cap); only
-`manual` gets the immediate, uncapped post. If Telegram isn't configured, `PUBLISH_ENABLED` is
-`"false"`, or the send itself fails, the article still ends up `ready` as normal — a
-missing/misbehaving Telegram integration never blocks or fails an otherwise-successful add.
+`PUBLISH_MAX_PER_DAY` and `PUBLISH_SECURITY_MAX_PER_DAY`** — the owner explicitly chose to save and
+post this one article right now, so it's a separate, uncapped action rather than a slot drawn from
+either drip queue's daily budget: it never gets blocked by an already-exhausted cap, and sending it
+never counts against either cap for the rest of the day. It still respects the faithfulness-fail
+skip — a likely-inaccurate summary still never gets posted, cap or no cap. Articles added via the
+extension, the daily scraping agent, or Telegram's own URL-drop stay on the regular drip (and its
+cap); only `manual` gets the immediate, uncapped post. If Telegram isn't configured,
+`PUBLISH_ENABLED` is `"false"`, or the send itself fails, the article still ends up `ready` as
+normal — a missing/misbehaving Telegram integration never blocks or fails an otherwise-successful
+add.
 
 ## Today-only selection and stale articles
 
 Task 37: the drip selects only articles added on the **current UTC calendar day** — not a rolling
-window. Each stream's `PUBLISH_MAX_PER_DAY` / `PUBLISH_HN_MAX_PER_DAY` posts/day cap (see below) is
-enough for a full day's picks of that stream to fit inside "today", so freshness beats completeness.
-An article that doesn't get posted before the day ends is **not** carried over and published later —
-it stays visible in the feed like any other article, it just never goes out over Telegram. To stop
-the job re-scanning a growing backlog of old candidates on every tick, any such article is marked
-with a sentinel value in its existing `telegram_published_at` column (distinct from a real publish
-timestamp, but every reader of that column only ever checks NULL vs. NOT NULL, never parses it as a
-date — so reusing the column avoids a migration) the first tick after its day has passed, logged as
-`publish_skipped_stale
-{count}`. This sweep is idempotent: once marked, a row can never be
-reconsidered, so there's no re-looping.
+window. Each stream's `PUBLISH_MAX_PER_DAY` / `PUBLISH_SECURITY_MAX_PER_DAY` posts/day cap (see
+below) is enough for a full day's picks of that stream to fit inside "today", so freshness beats
+completeness. An article that doesn't get posted before the day ends is **not** carried over and
+published later — it stays visible in the feed like any other article, it just never goes out over
+Telegram. To stop the job re-scanning a growing backlog of old candidates on every tick, any such
+article is marked with a sentinel value in its existing `telegram_published_at` column (distinct
+from a real publish timestamp, but every reader of that column only ever checks NULL vs. NOT NULL,
+never parses it as a date — so reusing the column avoids a migration) the first tick after its day
+has passed, logged as `publish_skipped_stale
+{count}`. This sweep is idempotent: once marked, a row
+can never be reconsidered, so there's no re-looping.
 
 ## Daily post cap
 
-**`PUBLISH_MAX_PER_DAY`** ([vars] in `wrangler.toml`, default `25`) caps how many **non-HN**
-articles the general drip queue actually sends per UTC day — a KV counter (`published:<YYYY-MM-DD>`,
-48h TTL) increments on every real general drip send and resets naturally at the next UTC day. This
-matters because the scraping agent can produce more than one batch in a day (see
+**`PUBLISH_MAX_PER_DAY`** ([vars] in `wrangler.toml`, default `25`) caps how many articles the
+general drip queue actually sends per UTC day — a KV counter (`published:<YYYY-MM-DD>`, 48h TTL)
+increments on every real general drip send and resets naturally at the next UTC day. This matters
+because the scraping agent can produce more than one batch in a day (see
 [Daily scraping agent](scraping-agent.md) below and Task 36's run-level idempotency); without the
 cap, a second batch's worth of picks would otherwise all drip out on top of the first. Once the cap
 is hit, both the cron job and manual `/publish` no-op for the general stream (logged as
@@ -209,12 +240,13 @@ is hit, both the cron job and manual `/publish` no-op for the general stream (lo
 публикаций достигнут (N)" and, unlike `/scrape force`, has **no bypass**: the cap is a flood guard,
 not an inconvenience.
 
-**`PUBLISH_HN_MAX_PER_DAY`** ([vars] in `wrangler.toml`, default `15`, `0` disables) is a separate
-daily cap for HN-tagged posts. It uses its own KV counter (`published-hn:<YYYY-MM-DD>`, 48h TTL) and
-never counts against or consumes `PUBLISH_MAX_PER_DAY`, so HN and general posts can each fill their
-own daily budget. Both caps apply only to real sends: a faithfulness-`'fail'` skip (see below) never
-counts against either cap and is never blocked by it, since it's never actually sent to Telegram.
-**Manually-added articles' immediate publish is exempt from both caps entirely** — see
+**`PUBLISH_SECURITY_MAX_PER_DAY`** ([vars] in `wrangler.toml`, default `15`, `0` disables) is a
+separate daily cap for the security queue. It uses its own KV counter
+(`published-security:<YYYY-MM-DD>`, 48h TTL) and never counts against `PUBLISH_MAX_PER_DAY`. It
+replaces `PUBLISH_HN_MAX_PER_DAY`, which is no longer read. Both caps apply only to real sends: a
+faithfulness-`'fail'` skip (see below) never counts against either cap and is never blocked by it,
+since it's never actually sent to Telegram. **Manually-added articles' immediate publish is exempt
+from both caps entirely** — see
 [Immediate publish for manually-added articles](#immediate-publish-for-manually-added-articles)
 above; it's a separate, owner-initiated action, not a slot either drip queue budgets for.
 
@@ -238,14 +270,15 @@ the SPA or `/digest` is affected; this only changes what the bot broadcasts.
 `PUBLISH_ENABLED` set to `"false"` turns the whole job off (no posts, cron or `/publish`, and no
 stale sweep either); any other value, including leaving it unset, means "on" — same "only the
 literal false disables it" convention as `FAITHFULNESS_CHECK`.
-`PUBLISH_START_HOUR_UTC`/`PUBLISH_END_HOUR_UTC`, `PUBLISH_MAX_PER_DAY` and `PUBLISH_HN_MAX_PER_DAY`
-are all `[vars]` strings parsed defensively (an invalid or missing value falls back to the
-documented default — `4`/`18`/`20`/`15` respectively — with a logged warning) rather than disabling
-anything — the hour vars only bound the window and the caps only bound the counts, neither is an
-on/off switch itself (`PUBLISH_HN_MAX_PER_DAY=0` explicitly disables only the HN stream). Always
-**UTC**, regardless of your own timezone. The production deploy runs after Release Please creates a
-GitHub release from a merged release PR. That workflow and `deno task deploy` apply the triggers
-from `wrangler.toml` automatically. The webhook has a separate registration step.
+`PUBLISH_START_HOUR_UTC`/`PUBLISH_END_HOUR_UTC`, `PUBLISH_MAX_PER_DAY` and
+`PUBLISH_SECURITY_MAX_PER_DAY` are all `[vars]` strings parsed defensively (an invalid or missing
+value falls back to the documented default — `4`/`18`/`20`/`15` respectively — with a logged
+warning) rather than disabling anything — the hour vars only bound the window and the caps only
+bound the counts, neither is an on/off switch itself (`PUBLISH_SECURITY_MAX_PER_DAY=0` explicitly
+disables only the security stream). Always **UTC**, regardless of your own timezone. The production
+deploy runs after Release Please creates a GitHub release from a merged release PR. That workflow
+and `deno task deploy` apply the triggers from `wrangler.toml` automatically. The webhook has a
+separate registration step.
 
 ## Privacy
 

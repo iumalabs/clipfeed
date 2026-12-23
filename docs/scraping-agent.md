@@ -31,7 +31,10 @@ default `10`, valid range `0`–`30`, code fallback `10` if unset/invalid, `0` d
 HN selection). Articles saved for the HN feed keep the normal `hn` tag and go through the same fetch
 → extract → summarize → faithfulness pipeline, so the feed renders the same Russian TL;DR, takeaways
 and original-article link as the rest of ClipFeed. Existing `hn`-tagged rows remain readable through
-the tab regardless of when they were saved.
+the tab regardless of when they were saved. They are not posted by the Telegram drip.
+
+The Hacker News (`thehackernews`) is also polled separately for the Telegram
+[security stream](telegram.md#security-stream-the-hacker-news).
 
 ## Sources (`packages/api/sources.json`)
 

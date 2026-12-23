@@ -24,7 +24,7 @@ deployment.
 3. **Read.** The single-column SPA groups articles into Today / Yesterday / Earlier, renders TL;DRs,
    bullet takeaways and full summaries, and supports tag/source filters, keyword and semantic
    search, deep links, and a light/dark theme in Russian or English UI.
-4. **Publish.** Optionally, the bot drip-publishes articles to a Telegram channel every 30 minutes,
+4. **Publish.** Optionally, the bot drip-publishes articles to a Telegram channel every 15 minutes,
    with link previews and `og:image` photos.
 
 ## Features
@@ -140,7 +140,7 @@ up the way you want.
 
 Two more optional pieces, once the above is working: [Protecting your instance](docs/security.md)
 (required before real use — reads are public by design, but writes need this) and
-[Telegram bot](docs/telegram.md) (an optional capture path + drip publishing every 30 minutes, off
+[Telegram bot](docs/telegram.md) (an optional capture path + drip publishing every 15 minutes, off
 by default).
 
 ## Documentation

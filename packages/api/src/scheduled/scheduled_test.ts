@@ -269,3 +269,27 @@ Deno.test("handleScheduled: publish job runs every tick regardless of the agent 
     restore();
   }
 });
+
+Deno.test("handleScheduled: quarter-hour ticks only publish — no agent run or security poll", async () => {
+  const urls: string[] = [];
+  const restore = stubFetch((url) => {
+    urls.push(url);
+    return new Response("nope", { status: 500 });
+  });
+  const telegram = {
+    TELEGRAM_BOT_TOKEN: "t",
+    TELEGRAM_WEBHOOK_SECRET: "s",
+    TELEGRAM_OWNER_CHAT_ID: "999",
+    PUBLISH_ENABLED: "true",
+  };
+  try {
+    await handleScheduled(makeEnv(telegram), Date.parse("2026-01-01T05:15:00Z"));
+    assertEquals(urls, []);
+
+    // Off the agent hour, a half-hour tick polls only The Hacker News.
+    await handleScheduled(makeEnv(telegram), Date.parse("2026-01-01T07:30:00Z"));
+    assertEquals(urls, ["https://feeds.feedburner.com/TheHackersNews"]);
+  } finally {
+    restore();
+  }
+});
