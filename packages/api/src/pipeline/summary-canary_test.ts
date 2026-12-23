@@ -45,7 +45,24 @@ Deno.test("summary runs Luna through the Gateway and refunds unused fallback", a
           assertEquals(options?.gateway.id, "testing-gateway");
           assertEquals(options?.gateway.collectLog, false);
           assertEquals(options?.gateway.metadata?.route, "summary");
-          assertEquals((payload as { store: boolean }).store, false);
+          const { store, text } = payload as {
+            store: boolean;
+            text: { format: Record<string, unknown> & { schema: Record<string, unknown> } };
+          };
+          assertEquals(store, false);
+          assertEquals([text.format.type, text.format.strict], ["json_schema", true]);
+          assertEquals(text.format.schema.required, [
+            "title_ru",
+            "tldr_ru",
+            "lang_original",
+            "body_ru",
+            "bullets_ru",
+            "tags",
+          ]);
+          const { body_ru } = text.format.schema.properties as {
+            body_ru: { minItems: number; maxItems: number };
+          };
+          assertEquals([body_ru.minItems, body_ru.maxItems], [2, 2]);
           return Promise.resolve(luna);
         },
       },

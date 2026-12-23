@@ -50,6 +50,7 @@ export async function requestGatewayText(
   user: string,
   maxTokens: number,
   metadata?: Metadata,
+  schema?: Record<string, unknown>,
 ) {
   const messages = [{ role: "system", content: system }, { role: "user", content: user }];
   const responses = model.startsWith("openai/");
@@ -60,6 +61,9 @@ export async function requestGatewayText(
       max_output_tokens: maxTokens,
       reasoning: { effort: "low" },
       store: false,
+      ...(schema
+        ? { text: { format: { type: "json_schema", name: "summary", strict: true, schema } } }
+        : {}),
     }
     : anthropic
     ? {

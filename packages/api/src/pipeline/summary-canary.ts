@@ -3,13 +3,14 @@ import type { SummaryJson } from "@clipfeed/shared/types";
 import { LUNA_MODEL, requestGatewayText, requestScoutText, SCOUT_MODEL } from "./ai-gateway.ts";
 import { type SummaryBudget, SummaryBudgetExhausted } from "./cost-guard.ts";
 import {
+  buildEnglishResponseSchema,
   buildEnglishSystemPrompt,
   buildEnglishUserMessage,
+  buildSummaryResponseSchema,
   buildSystemPrompt,
   buildUserMessage,
   correctiveValidationMessage,
   deriveSummarySpec,
-  ENGLISH_RESPONSE_SCHEMA,
   type EnglishFields,
   MAX_TRUNCATION_RETRY_TOKENS,
   parseEnglishJsonWithDiagnostics,
@@ -45,6 +46,7 @@ async function generateWithFallback<T>(
   spec: SummarySpec,
   system: string,
   user: string,
+  schema: Record<string, unknown>,
   validate: (text: string) => Validated<T>,
 ): Promise<{ summary: T; model: string; runId: string }> {
   const fallbackReserved = await budget.reserve(2);
@@ -100,13 +102,13 @@ async function generateWithFallback<T>(
               run: runId,
               role,
               attempt,
-            })
+            }, schema)
             : requestScoutText(
               env.AI,
               system,
               message,
               maxTokens,
-              route === "translation" ? ENGLISH_RESPONSE_SCHEMA : undefined,
+              route === "translation" ? schema : undefined,
             ),
           timeout,
           TIMEOUT,
@@ -177,6 +179,7 @@ export function generateSummary(
       article.priorViolations,
       article.priorViolationsKind,
     ),
+    buildSummaryResponseSchema(spec),
     (raw) => {
       const parsed = parseSummaryJsonWithDiagnostics(raw);
       return validateSummary(parsed.value, spec, parsed.diagnostics);
@@ -200,6 +203,7 @@ export function generateEnglishSummary(
     spec,
     buildEnglishSystemPrompt(spec),
     buildEnglishUserMessage(article.title, article.text),
+    buildEnglishResponseSchema(spec),
     (raw) => {
       const parsed = parseEnglishJsonWithDiagnostics(raw);
       return validateEnglishFields(parsed.value, spec, parsed.diagnostics);
