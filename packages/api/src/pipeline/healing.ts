@@ -8,6 +8,7 @@ import {
   listUnclassifiedFailures,
   markArticlePending,
 } from "../articles/db.ts";
+import { readSummaryBudgetUsage } from "./cost-guard.ts";
 import { enqueueArticleJob } from "./queue.ts";
 import { classifyFailure } from "../../../shared/src/classify-failure.ts";
 import {
@@ -54,7 +55,9 @@ const MAX_HEALS_PER_TICK = 5;
 //     through the exact same queue path as any other 'process' job, so the
 //     normal daily summary budget (cost-guard.ts) still applies —
 //     healing doesn't bypass it, just adds another way to reach the
-//     pipeline.
+//     pipeline. The pass waits while that budget is exhausted, since every
+//     retry needs a summary, and retrying a 'daily-limit' failure does not
+//     count against the cap: the article itself never failed.
 //  3. Task 34 Part A §3: auto-archive agent-picked 'content' failures that
 //     have exhausted their heal cap (see listExhaustedContentFailures in
 //     db.ts for the exact rule and why it's scoped to added_via='agent'
@@ -77,14 +80,18 @@ export async function runHealingJob(env: Env, ctx?: ExecutionContext): Promise<v
     );
   }
 
-  const candidates = await listHealableFailedArticles(env.DB, HEAL_CAPS, MAX_HEALS_PER_TICK);
+  const budget = await readSummaryBudgetUsage(env);
+  const candidates = budget.used < Number(budget.limit)
+    ? await listHealableFailedArticles(env.DB, HEAL_CAPS, MAX_HEALS_PER_TICK)
+    : [];
   for (const article of candidates) {
-    await incrementHealAttempts(env.DB, article.id);
+    const countsAsAttempt = article.error !== "daily-limit";
+    if (countsAsAttempt) await incrementHealAttempts(env.DB, article.id);
     console.log(JSON.stringify({
       event: "heal_retry",
       articleId: article.id,
       class: article.fail_class,
-      attempt: article.heal_attempts + 1,
+      attempt: article.heal_attempts + (countsAsAttempt ? 1 : 0),
     }));
     await markArticlePending(env.DB, article.id);
     await enqueueArticleJob(env, ctx, { kind: "process", articleId: article.id });

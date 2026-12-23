@@ -475,7 +475,8 @@ request still counts because the provider may have processed it.
 
 `GET /api/admin/health-report` exposes calls and in-flight reservations in `llm_calls`. Budget
 exhaustion logs `pipeline_stage {stage: "budget", outcome: "exhausted"}`. Article rows rejected with
-`daily-limit` remain eligible for the existing next-day healing path.
+`daily-limit` are retried after the budget resets, without using up their heal attempts;
+self-healing pauses while the budget is exhausted.
 
 `GET /api/admin/health-report` (owner-only) returns a JSON snapshot of all this — failure counts by
 class, total heal attempts by class, the current learned thin-host list, today's `llm_calls`

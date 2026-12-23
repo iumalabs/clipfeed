@@ -127,7 +127,7 @@ function rowsOf(env: Env) {
 Deno.test("runHealingJob: a transient failure is retried (re-enqueued, heal_attempts incremented)", async () => {
   const jobs = new FakeQueue();
   const env = makeEnv({ JOBS: jobs });
-  await insertFailed(env, "t1", { error: "daily-limit" }); // transient
+  await insertFailed(env, "t1", { error: "internal: fetch: upstream responded 503" }); // transient
 
   await runHealingJob(env);
 
@@ -142,18 +142,42 @@ Deno.test("runHealingJob: a transient failure is retried (re-enqueued, heal_atte
 Deno.test("runHealingJob: a transient failure stops being retried once it hits its cap (2)", async () => {
   const jobs = new FakeQueue();
   const env = makeEnv({ JOBS: jobs });
-  await insertFailed(env, "t1", { error: "daily-limit" });
+  await insertFailed(env, "t1", { error: "internal: fetch: upstream responded 503" });
 
   await runHealingJob(env); // attempt 1 -> heal_attempts=1, re-enqueued as pending
   // Simulate the retry failing again.
-  await markArticleFailed(env.DB, "t1", "daily-limit");
+  await markArticleFailed(env.DB, "t1", "internal: fetch: upstream responded 503");
   await runHealingJob(env); // attempt 2 -> heal_attempts=2, re-enqueued
-  await markArticleFailed(env.DB, "t1", "daily-limit");
+  await markArticleFailed(env.DB, "t1", "internal: fetch: upstream responded 503");
   await runHealingJob(env); // heal_attempts already at cap (2) -> not retried again
 
   const row = rowsOf(env).find((r) => r.id === "t1")!;
   assertEquals(row.heal_attempts, 2);
   assertEquals(jobs.sent.length, 2);
+});
+
+// --- daily-limit: waits for budget, never uses up attempts ---
+
+Deno.test("runHealingJob: daily-limit failures wait for budget and keep their attempts", async () => {
+  const jobs = new FakeQueue();
+  const env = makeEnv({ JOBS: jobs, DAILY_SUMMARY_LIMIT: 0 });
+  await insertFailed(env, "t1", { error: "daily-limit" });
+  await insertFailed(env, "t2", { error: "internal: fetch: upstream responded 503" });
+
+  for (let tick = 0; tick < 3; tick++) await runHealingJob(env);
+
+  assertEquals(jobs.sent.length, 0);
+  assertEquals(rowsOf(env).map((r) => [r.status, r.heal_attempts]), [["failed", 0], ["failed", 0]]);
+
+  // The budget resets, but runs out again before these retries finish.
+  env.DAILY_SUMMARY_LIMIT = 50;
+  for (let day = 0; day < 3; day++) {
+    await runHealingJob(env);
+    await markArticleFailed(env.DB, "t1", "daily-limit");
+  }
+
+  assertEquals(jobs.sent.filter((job) => job.articleId === "t1").length, 3);
+  assertEquals(rowsOf(env).map((r) => r.heal_attempts), [0, 1]);
 });
 
 Deno.test("runHealingJob: a genuinely 'unknown' failure gets only 1 attempt (lower cap than transient/content)", async () => {
@@ -421,7 +445,7 @@ Deno.test("runHealingJob end-to-end: a 'daily-limit' failure heals to 'ready' on
     await runHealingJob(env);
 
     const afterSweep = rowsOf(env).find((r) => r.id === "d1")!;
-    assertEquals(afterSweep.heal_attempts, 1);
+    assertEquals(afterSweep.heal_attempts, 0);
     assertEquals(afterSweep.status, "pending");
     assertEquals(jobs.sent.length, 1);
     assertEquals(jobs.sent[0].kind, "process");
