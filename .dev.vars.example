@@ -9,7 +9,7 @@
 
 # Optional local overrides of the [vars] defaults in wrangler.toml.
 # RANK_MODEL=@cf/cloudflare/clef-flash
-# DAILY_SUMMARY_LIMIT=80
+# DAILY_SUMMARY_LIMIT=120
 # PENDING_TIMEOUT_MIN=12
 # QUEUE_WAIT_TIMEOUT_MIN=90
 

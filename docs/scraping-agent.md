@@ -467,11 +467,11 @@ repaired **independently** — their counts may legitimately differ afterward (n
 indexes one language's bullets against the other's; `renderSummaryMarkdown` and the SPA's
 `summaryFields.ts` are both already scoped to a single language at a time).
 
-**`DAILY_SUMMARY_LIMIT`** (default `80`) caps individual summary-model requests per UTC day. Initial
-summaries, retries, fallback, faithfulness regeneration and on-demand English generation all count.
-Ranking, judging and embeddings have separate usage. D1 reserves the initial Luna and Scout fallback
-slots together; a successful Luna response releases the unused fallback slot. A timed-out request
-still counts because the provider may have processed it.
+**`DAILY_SUMMARY_LIMIT`** (default `120`) caps individual summary-model requests per UTC day.
+Initial summaries, retries, fallback, faithfulness regeneration and on-demand English generation all
+count. Ranking, judging and embeddings have separate usage. D1 reserves the initial Luna and Scout
+fallback slots together; a successful Luna response releases the unused fallback slot. A timed-out
+request still counts because the provider may have processed it.
 
 `GET /api/admin/health-report` exposes calls and in-flight reservations in `llm_calls`. Budget
 exhaustion logs `pipeline_stage {stage: "budget", outcome: "exhausted"}`. Article rows rejected with

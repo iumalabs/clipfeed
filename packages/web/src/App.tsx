@@ -81,7 +81,7 @@ const SEARCH_DEBOUNCE_MS = 300;
 const PAGE_LIMIT = 20;
 // Safety valve for the initial "keep fetching until Today+Yesterday are
 // covered" loop (see the effect below) — real daily volume is nowhere near
-// this many pages (DAILY_SUMMARY_LIMIT caps it well under 100/day), so this
+// this many pages (DAILY_SUMMARY_LIMIT keeps it to a few pages a day), so this
 // only guards against a pathological/misconfigured dataset ever turning
 // into an unbounded fetch loop.
 const MAX_INITIAL_PAGES = 25;
