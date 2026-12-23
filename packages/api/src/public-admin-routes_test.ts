@@ -9,7 +9,7 @@ import { insertPendingArticle, markArticleFailed } from "./articles/db.ts";
 import { FakeQueue } from "./testing/fake_queue.ts";
 import { recordAgentRun } from "./agent/agent-run-tracker.ts";
 import { matchesHost } from "./testing/url-match.ts";
-import { LUNA_MODEL, SCOUT_MODEL } from "./pipeline/ai-gateway.ts";
+import { LUNA_MODEL, SUMMARY_FALLBACK_MODEL } from "./pipeline/ai-gateway.ts";
 
 const TEAM_DOMAIN = "test-team.cloudflareaccess.com";
 const AUD = "test-aud-tag";
@@ -1500,7 +1500,7 @@ Deno.test("POST /api/admin/articles/:id/translate: 409 for a pending article (no
   assertEquals(res.status, 409);
 });
 
-Deno.test("POST /api/admin/articles/:id/translate: a Luna failure falls back to Scout and merges EN from stored text", async () => {
+Deno.test("POST /api/admin/articles/:id/translate: a Luna failure falls back to Haiku and merges EN from stored text", async () => {
   const { env, authHeaders } = await makeOwnerContext();
   const ctx = makeExecutionContext();
 
@@ -1532,7 +1532,7 @@ Deno.test("POST /api/admin/articles/:id/translate: a Luna failure falls back to 
   assertEquals(beforeReady.summary_json.title_en, undefined);
 
   const calls: unknown[] = [];
-  let scoutFormat: unknown;
+  let lunaFormat: unknown;
   env.AI = {
     run(model, input, options) {
       calls.push([
@@ -1540,9 +1540,14 @@ Deno.test("POST /api/admin/articles/:id/translate: a Luna failure falls back to 
         options?.gateway.metadata?.route,
         JSON.stringify(input).includes("Hello world"),
       ]);
-      if (model === LUNA_MODEL) return Promise.reject(new Error("Luna unavailable"));
-      scoutFormat = (input as { response_format?: unknown }).response_format;
-      return Promise.resolve({ response: VALID_SUMMARY });
+      if (model === LUNA_MODEL) {
+        lunaFormat = (input as { text: { format: unknown } }).text.format;
+        return Promise.reject(new Error("Luna unavailable"));
+      }
+      return Promise.resolve({
+        stop_reason: "end_turn",
+        content: [{ type: "text", text: JSON.stringify(VALID_SUMMARY) }],
+      });
     },
   };
   const originalFetch = globalThis.fetch;
@@ -1565,10 +1570,14 @@ Deno.test("POST /api/admin/articles/:id/translate: a Luna failure falls back to 
     globalThis.fetch = originalFetch;
   }
 
-  assertEquals(calls, [[LUNA_MODEL, "translation", true], [SCOUT_MODEL, undefined, true]]);
-  const format = scoutFormat as { type: string; json_schema: { required: string[] } };
+  assertEquals(calls, [[LUNA_MODEL, "translation", true], [
+    SUMMARY_FALLBACK_MODEL,
+    "translation",
+    true,
+  ]]);
+  const format = lunaFormat as { type: string; schema: { required: string[] } };
   assertEquals(format.type, "json_schema");
-  assertEquals(format.json_schema.required, ["title_en", "tldr_en", "body_en", "bullets_en"]);
+  assertEquals(format.schema.required, ["title_en", "tldr_en", "body_en", "bullets_en"]);
 
   const translated = await (
     await app.request(`/api/admin/articles/${created.id}`, { headers: authHeaders }, env, ctx.ctx)

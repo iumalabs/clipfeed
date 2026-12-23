@@ -4,7 +4,7 @@ import { normalizeAiChatResponse } from "./ai-response.ts";
 export const DEFAULT_AI_GATEWAY_ID = "default";
 export const DEFAULT_HAIKU_MODEL = "anthropic/claude-haiku-4.5";
 export const LUNA_MODEL = "openai/gpt-6-luna";
-export const SCOUT_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";
+export const SUMMARY_FALLBACK_MODEL = "anthropic/claude-haiku-5.5";
 
 type Metadata = Record<string, string | number | boolean>;
 
@@ -70,27 +70,12 @@ export async function requestGatewayText(
       system,
       messages: messages.slice(1),
       max_tokens: maxTokens,
+      // Haiku 5.5 thinks by default, and thinking counts against max_tokens.
+      ...(model === SUMMARY_FALLBACK_MODEL ? { output_config: { effort: "low" } } : {}),
     }
     : { messages, max_tokens: maxTokens };
   const result = await runGatewayModel(env.AI, env.CF_AI_GATEWAY_ID, role, model, input, metadata);
   return parseTextReply(result, responses ? "responses" : anthropic ? "messages" : "chat");
-}
-
-export async function requestScoutText(
-  ai: Ai,
-  system: string,
-  user: string,
-  maxTokens: number,
-  schema?: Record<string, unknown>,
-) {
-  // Omitting the Gateway option uses Workers AI Standard Billing and its
-  // daily neuron allowance, independently of the configured Gateway's mode.
-  const result = await ai.run(SCOUT_MODEL, {
-    messages: [{ role: "system", content: system }, { role: "user", content: user }],
-    max_tokens: maxTokens,
-    ...(schema ? { response_format: { type: "json_schema", json_schema: schema } } : {}),
-  });
-  return parseTextReply(result, "chat");
 }
 
 function parseTextReply(result: unknown, protocol: "responses" | "messages" | "chat") {
@@ -111,7 +96,7 @@ function parseTextReply(result: unknown, protocol: "responses" | "messages" | "c
   return {
     text,
     truncated,
-    usable: !data.error && data.success !== false &&
+    usable: !data.error && data.success !== false && data.stop_reason !== "refusal" &&
       (protocol !== "responses" || data.status === "completed"),
     inputTokens: usage.input_tokens ?? usage.prompt_tokens ?? null,
     outputTokens: usage.output_tokens ?? usage.completion_tokens ?? null,

@@ -469,7 +469,7 @@ indexes one language's bullets against the other's; `renderSummaryMarkdown` and 
 
 **`DAILY_SUMMARY_LIMIT`** (default `120`) caps individual summary-model requests per UTC day.
 Initial summaries, retries, fallback, faithfulness regeneration and on-demand English generation all
-count. Ranking, judging and embeddings have separate usage. D1 reserves the initial Luna and Scout
+count. Ranking, judging and embeddings have separate usage. D1 reserves the initial Luna and Haiku
 fallback slots together; a successful Luna response releases the unused fallback slot. A timed-out
 request still counts because the provider may have processed it.
 
