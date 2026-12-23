@@ -1,69 +1,47 @@
 import { assertEquals } from "@std/assert";
-import { isPickOfTheDay, type PickCandidate } from "./pickOfTheDay.ts";
+import { findPickOfTheDay, type PickCandidate } from "./pickOfTheDay.ts";
 
 const NOW = new Date("2026-07-19T15:00:00.000Z");
 
-Deno.test("isPickOfTheDay: false for a manually-added article", () => {
-  const article: PickCandidate = {
-    id: "a",
-    added_via: "manual",
-    added_at: "2026-07-19T10:00:00.000Z",
-  };
-  assertEquals(isPickOfTheDay(article, [article], NOW), false);
-});
-
-Deno.test("isPickOfTheDay: false for an agent article added on a previous day", () => {
-  const article: PickCandidate = {
-    id: "a",
-    added_via: "agent",
-    added_at: "2026-07-18T23:59:00.000Z",
-  };
-  assertEquals(isPickOfTheDay(article, [article], NOW), false);
-});
-
-Deno.test("isPickOfTheDay: true for the only agent article added today", () => {
-  const article: PickCandidate = {
-    id: "a",
+function article(id: string, overrides: Partial<PickCandidate> = {}): PickCandidate {
+  return {
+    id,
     added_via: "agent",
     added_at: "2026-07-19T09:00:00.000Z",
+    status: "ready",
+    tags: ["lwn"],
+    ...overrides,
   };
-  assertEquals(isPickOfTheDay(article, [article], NOW), true);
+}
+
+function pickId(...articles: PickCandidate[]): string | null {
+  return findPickOfTheDay(articles, NOW)?.id ?? null;
+}
+
+Deno.test("findPickOfTheDay: the earliest ranked article of the day, whatever the list order", () => {
+  const top = article("top", { added_at: "2026-07-19T05:00:01.000Z" });
+  const second = article("second", { added_at: "2026-07-19T05:00:02.000Z" });
+  const evening = article("evening", { added_at: "2026-07-19T17:00:01.000Z" });
+  assertEquals(pickId(evening, second, top), "top");
+  assertEquals(pickId(top, second, evening), "top");
 });
 
-Deno.test("isPickOfTheDay: true only for the newest of several agent articles today", () => {
-  const older: PickCandidate = {
-    id: "a",
-    added_via: "agent",
-    added_at: "2026-07-19T08:00:00.000Z",
-  };
-  const newer: PickCandidate = {
-    id: "b",
-    added_via: "agent",
-    added_at: "2026-07-19T12:00:00.000Z",
-  };
-  assertEquals(isPickOfTheDay(older, [older, newer], NOW), false);
-  assertEquals(isPickOfTheDay(newer, [older, newer], NOW), true);
+Deno.test("findPickOfTheDay: ignores articles that were not ranked today or can't be read", () => {
+  const early = "2026-07-19T01:00:00.000Z";
+  assertEquals(
+    pickId(
+      article("manual", { added_via: "manual", added_at: early }),
+      article("hn", { tags: ["hn", "ai"], added_at: early }),
+      article("security", { tags: ["thehackernews", "security-alert"], added_at: early }),
+      article("failed", { status: "failed", added_at: early }),
+      article("yesterday", { added_at: "2026-07-18T23:59:00.000Z" }),
+      article("pick"),
+    ),
+    "pick",
+  );
 });
 
-Deno.test("isPickOfTheDay: a manual article added today does not steal the pick from today's agent article", () => {
-  const agentArticle: PickCandidate = {
-    id: "a",
-    added_via: "agent",
-    added_at: "2026-07-19T08:00:00.000Z",
-  };
-  const manualArticle: PickCandidate = {
-    id: "b",
-    added_via: "manual",
-    added_at: "2026-07-19T12:00:00.000Z",
-  };
-  assertEquals(isPickOfTheDay(agentArticle, [agentArticle, manualArticle], NOW), true);
-});
-
-Deno.test("isPickOfTheDay: false when the candidate list doesn't include any agent article today", () => {
-  const article: PickCandidate = {
-    id: "a",
-    added_via: "agent",
-    added_at: "2026-07-19T08:00:00.000Z",
-  };
-  assertEquals(isPickOfTheDay(article, [], NOW), false);
+Deno.test("findPickOfTheDay: null when nothing qualifies", () => {
+  assertEquals(pickId(), null);
+  assertEquals(pickId(article("manual", { added_via: "manual" })), null);
 });

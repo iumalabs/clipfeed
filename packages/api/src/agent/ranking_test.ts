@@ -426,6 +426,27 @@ Deno.test("rankCandidates: a valid labeled JSON array is parsed and selected via
   }
 });
 
+Deno.test("rankCandidates: returns picks in rank order, not with priority sources first", async () => {
+  const candidates = [
+    makeCandidate({ id: "best", sourceId: "theverge", title: "Quokka discovery" }),
+    makeCandidate({ id: "priority", sourceId: "lwn", title: "Narwhal update" }),
+  ];
+  const env = makeEnv({
+    AGENT_DAILY_PICKS: "2",
+    AI: {
+      run: () =>
+        Promise.resolve({
+          content: [{
+            type: "text",
+            text: JSON.stringify(["best", "priority"].map((i) => ({ i, topic: "other" }))),
+          }],
+        }),
+    },
+  });
+  const sources = ["theverge", "lwn"].map((id) => ({ id, type: "rss" as const }));
+  assertEquals(await rankCandidates(env, "interests", candidates, sources), ["best", "priority"]);
+});
+
 Deno.test("rankCandidates: a short selection adds approved stories, using distinct sources before widening the cap", async () => {
   const firstTitle = "Example PowerPC emulator release";
   const candidates = [
@@ -464,8 +485,8 @@ Deno.test("rankCandidates: a short selection adds approved stories, using distin
     "hn-1",
     "hn-2",
     "other-1",
-    "new-source",
     "hn-3",
+    "new-source",
   ]);
   assertEquals(calls.length, 2);
   assertEquals(calls[1].phase, "backfill");

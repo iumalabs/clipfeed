@@ -718,6 +718,15 @@ function logRankingSelection(composition: SelectionComposition, config: Curation
   console.log(JSON.stringify({ event: "rank_selection", ...composition }));
 }
 
+// selectPicks puts priority sources and topic quotas first. Restores the
+// ranker's own order, best first: picks are saved in this order, so the
+// earliest article of a run is its most relevant one. The Telegram drip and
+// the site's pick of the day (pickOfTheDay.ts) both rely on that.
+function inRankOrder(picks: readonly string[], ranked: readonly RankedItem[]): string[] {
+  const position = new Map(ranked.map(({ id }, index) => [id, index]));
+  return picks.toSorted((a, b) => position.get(a)! - position.get(b)!);
+}
+
 // When a valid ranking underfills the feed, ask once about the remaining
 // candidates. A failed backfill can still use the original approved list.
 // The recency fallback is reserved for failure of both primary attempts.
@@ -802,7 +811,7 @@ export async function rankCandidates(
     const missing = pickCount - first.picks.length;
     if (missing === 0) {
       logRankingSelection(first, config);
-      return first.picks;
+      return inRankOrder(first.picks, ranked);
     }
 
     const pickedIds = new Set(first.picks);
@@ -842,7 +851,7 @@ export async function rankCandidates(
       supplemental_ranked: supplemental?.length ?? 0,
       final_picks: final.picks.length,
     }));
-    return final.picks;
+    return inRankOrder(final.picks, [...ranked, ...(supplemental ?? [])]);
   }
 
   return dedupStories(fallbackPicks(candidates, pickCount), candidates, pickCount, recentTitles);

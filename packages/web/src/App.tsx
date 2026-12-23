@@ -40,7 +40,7 @@ import {
 } from "./lib/search/searchFallback.ts";
 import { computeLogoResetState } from "./lib/feed/feedReset.ts";
 import { canMutate, classifyMeOutcome, resolveEffectiveLang } from "./lib/api/ownerMode.ts";
-import { isPickOfTheDay } from "./lib/feed/pickOfTheDay.ts";
+import { findPickOfTheDay } from "./lib/feed/pickOfTheDay.ts";
 import { countActiveFilters, EMPTY_FILTER_STATE, filterReducer } from "./lib/feed/filterState.ts";
 import {
   bucketSection,
@@ -1032,10 +1032,7 @@ export function App() {
     () => articleFacets?.sources ?? computeSourceFacets(articles),
     [articleFacets, articles],
   );
-  const pickOfDayId = useMemo(() => {
-    const pick = articles.find((a) => isPickOfTheDay(a, articles));
-    return pick?.id ?? null;
-  }, [articles]);
+  const pickOfDayId = useMemo(() => findPickOfTheDay(articles)?.id ?? null, [articles]);
 
   return (
     <>
