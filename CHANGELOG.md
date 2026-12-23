@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.7.0](https://github.com/iumalabs/clipfeed/compare/v1.6.1...v1.7.0) (2026-12-23)
+
+
+### Features
+
+* **telegram:** alternate streams and add The Hacker News security stream ([#185](https://github.com/iumalabs/clipfeed/issues/185)) ([a035d83](https://github.com/iumalabs/clipfeed/commit/a035d83ff492917962755b85ec5a54d7901f0292))
+* **web:** choose the pick of the day by relevance ([#188](https://github.com/iumalabs/clipfeed/issues/188)) ([e2a5ccf](https://github.com/iumalabs/clipfeed/commit/e2a5ccf5e1f922fb6793e82543100a686290ef4a))
+
+
+### Bug Fixes
+
+* **healing:** retry daily-limit failures after the budget resets ([#197](https://github.com/iumalabs/clipfeed/issues/197)) ([25e599b](https://github.com/iumalabs/clipfeed/commit/25e599b8c0075825f593459e6f116b891b1be017))
+* raise the daily summary budget to 120 requests ([#192](https://github.com/iumalabs/clipfeed/issues/192)) ([2295963](https://github.com/iumalabs/clipfeed/commit/22959630a6990c9319e1b5a309c50f6e3776f032))
+* **setup:** provision a fork's own resources instead of keeping upstream ids ([#186](https://github.com/iumalabs/clipfeed/issues/186)) ([4d6c3ec](https://github.com/iumalabs/clipfeed/commit/4d6c3ece1452676793985778a6b59b22e9d721d7))
+* **summary:** enforce a response schema and replace the Scout fallback ([#195](https://github.com/iumalabs/clipfeed/issues/195)) ([ce102f9](https://github.com/iumalabs/clipfeed/commit/ce102f942029742b1271a9bc6edca4fa16eacc2d))
+* **web:** handle Escape from the first painted frame of a dialog ([#187](https://github.com/iumalabs/clipfeed/issues/187)) ([0b365c2](https://github.com/iumalabs/clipfeed/commit/0b365c2ae3d2de702ca05190c07d720e905e6bc8))
+
 ## [1.6.1](https://github.com/iumalabs/clipfeed/compare/v1.6.0...v1.6.1) (2026-12-15)
 
 
