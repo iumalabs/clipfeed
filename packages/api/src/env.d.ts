@@ -257,11 +257,11 @@ declare global {
     // Task 37: the drip now selects only today's (current UTC day's)
     // articles — see telegram-publish.ts's utcDayStartIso — and
     // PUBLISH_MAX_PER_DAY (default 20, [vars] string) caps how many of those
-    // non-HN articles are actually sent per UTC day, as a flood guard against
-    // the scraping agent producing more than one batch in a day (see Task 36).
-    // PUBLISH_HN_MAX_PER_DAY (default 15, 0 disables) separately caps
-    // HN-tagged posts with its own queue and KV counter, never counted
-    // against PUBLISH_MAX_PER_DAY; each tick publishes one from each stream.
+    // general-stream articles are actually sent per UTC day, as a flood guard
+    // against the scraping agent producing more than one batch in a day (see
+    // Task 36). PUBLISH_SECURITY_MAX_PER_DAY (default 15, 0 disables)
+    // separately caps the security stream (The Hacker News findings) with its
+    // own queue and KV counter; the streams alternate every 15 minutes.
     // A manually-added article's immediate publish (Task 66) is exempt from
     // both caps — see telegram-publish.ts's publishArticleNow.
     TELEGRAM_CHANNEL_ID?: string;
@@ -277,7 +277,7 @@ declare global {
     PUBLISH_END_HOUR_UTC?: string;
     PUBLISH_ENABLED?: string;
     PUBLISH_MAX_PER_DAY?: string;
-    PUBLISH_HN_MAX_PER_DAY?: string;
+    PUBLISH_SECURITY_MAX_PER_DAY?: string;
     // Public origin of the deployed instance (e.g. "https://example.com"),
     // used only to build links in Telegram messages (the drip post's card
     // link, the "saved" reply). [vars], default "" — when empty those

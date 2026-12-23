@@ -577,15 +577,18 @@ export class FakeD1 implements D1Database {
       )
     ) {
       const since = values[0] as string;
-      const hnOnly = sql.includes(`tags LIKE '%"hn"%'`);
-      const nonHn = sql.includes("NOT LIKE");
-      const isHnRow = (row: Record<string, unknown>) =>
-        typeof row.tags === "string" && row.tags.includes('"hn"');
+      const securityOnly = sql.includes("AND (COALESCE(tags");
+      const generalOnly = sql.includes("AND NOT (COALESCE(tags");
+      const hasTag = (row: Record<string, unknown>, tag: string) =>
+        typeof row.tags === "string" && row.tags.includes(`"${tag}"`);
+      const isSecurity = (row: Record<string, unknown>) =>
+        hasTag(row, "security-alert") && hasTag(row, "thehackernews");
       return this.rows
         .filter((r) =>
           r.status === "ready" && r.archived === 0 && r.telegram_published_at === null &&
           (r.added_at as string) >= since &&
-          (!hnOnly || isHnRow(r)) && (!nonHn || !isHnRow(r))
+          (!securityOnly || isSecurity(r)) &&
+          (!generalOnly || (!hasTag(r, "hn") && !isSecurity(r)))
         )
         .sort((a, b) => (a.added_at as string).localeCompare(b.added_at as string))
         .slice(0, 20)

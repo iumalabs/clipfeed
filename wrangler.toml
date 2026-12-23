@@ -48,8 +48,8 @@ AGENT_HOUR_UTC_2 = "17"
 AUTOBLOCK_THRESHOLD = "3"
 AUTOBLOCK_TTL_DAYS = "60"
 # Telegram drip publishing (see docs/telegram.md "Telegram bot" — replaces the old
-# once-daily digest with up to two standalone posts per tick — one general and
-# one HN — every 30 minutes).
+# once-daily digest with one standalone post every 15 minutes, alternating
+# between the general stream and the security stream, The Hacker News).
 # TELEGRAM_CHANNEL_ID
 # empty means posts go to the owner's own DM (TELEGRAM_OWNER_CHAT_ID)
 # instead of a channel — set it (e.g. "@your_channel" or "-100...") once
@@ -59,10 +59,9 @@ AUTOBLOCK_TTL_DAYS = "60"
 # ever selects the current UTC day's articles (Task 37) — PUBLISH_MAX_PER_DAY
 # caps how many of those are actually sent per UTC day, as a flood guard
 # against the scraping agent producing more than one batch in a day.
-# PUBLISH_HN_MAX_PER_DAY is the separate daily cap for HN-tagged articles
-# (their own queue and KV counter; not counted against PUBLISH_MAX_PER_DAY,
-# 0 disables HN drip publishing). Each tick can publish one general and one
-# HN post independently. A manually-added article's immediate publish
+# PUBLISH_SECURITY_MAX_PER_DAY is the separate daily cap for the security
+# stream (own queue and KV counter; not counted against PUBLISH_MAX_PER_DAY,
+# 0 disables the stream and its polling). A manually-added article's immediate publish
 # (Task 66) is exempt from both caps — see telegram-publish.ts's
 # publishArticleNow doc comment.
 TELEGRAM_CHANNEL_ID = "@clipfeedchannel"
@@ -78,7 +77,7 @@ PUBLISH_START_HOUR_UTC = "2"
 PUBLISH_END_HOUR_UTC = "18"
 PUBLISH_ENABLED = "true"
 PUBLISH_MAX_PER_DAY = "25"
-PUBLISH_HN_MAX_PER_DAY = "15"
+PUBLISH_SECURITY_MAX_PER_DAY = "15"
 # How many candidates the agent saves per run. String, parsed defensively
 # (1-20, else this default with a warning) — see docs/scraping-agent.md "Daily scraping
 # agent".
@@ -188,20 +187,19 @@ index_name = "clipfeed-embeddings"
 binding = "IMAGES"
 bucket_name = "clipfeed-images"
 
-# Cron fires every 30 minutes (see packages/api/src/scheduled/scheduled.ts):
+# Cron fires every 15 minutes (see packages/api/src/scheduled/scheduled.ts):
+#   - The Telegram drip publish job (see docs/telegram.md "Drip publishing")
+#     runs on EVERY tick, gated by PUBLISH_START_HOUR_UTC/PUBLISH_END_HOUR_UTC
+#     + PUBLISH_ENABLED above. It sends at most one post, alternating between
+#     the general stream (:00, :30) and the security stream (:15, :45).
 #   - AGENT_HOUR_UTC / AGENT_HOUR_UTC_2 (defaults 5/17, empty/invalid
 #     disables that slot): the scraping agent (see docs/scraping-agent.md "Daily
-#     scraping agent") runs once at each configured hour (idempotency-checked per
-#     hour, so the twice-an-hour ticks don't double-run either slot).
-#   - The Telegram drip publish job (see docs/telegram.md "Telegram bot") runs on
-#     EVERY tick, gated by its own PUBLISH_START_HOUR_UTC/
-#     PUBLISH_END_HOUR_UTC window + PUBLISH_ENABLED above rather than a
-#     single dispatch hour — it publishes at most one article per stream
-#     (general + HN) per tick across the whole window, replacing the old
-#     once-daily digest cron.
+#     scraping agent") runs once at each configured hour, on a :00 or :30 tick
+#     (idempotency-checked per hour, so the two ticks don't double-run it).
+#   - The security feed poll and the healing sweep run on :00 and :30.
 # Always UTC, unaffected by your own timezone.
 [triggers]
-crons = ["*/30 * * * *"]
+crons = ["*/15 * * * *"]
 
 [assets]
 directory = "./dist/web"

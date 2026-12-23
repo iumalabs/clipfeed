@@ -35,7 +35,7 @@ const HEAL_CAPS = { transient: 2, unknown: 1, content: 3 };
 // instead of all at once.
 const MAX_HEALS_PER_TICK = 5;
 
-// Runs every tick (every 30 minutes, see wrangler.toml [triggers]),
+// Runs every 30 minutes (on the :00 and :30 cron ticks, see scheduled.ts),
 // unconditionally, after the existing scheduled jobs (see scheduled.ts) —
 // no dedicated on/off config, since a self-healing pass is cheap when
 // there's nothing to heal (a couple of empty SELECTs) and the two safety
