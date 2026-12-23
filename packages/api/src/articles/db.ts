@@ -640,6 +640,7 @@ export async function markArticleFailed(db: D1Database, id: string, error: strin
 
 export interface HealableArticle {
   id: string;
+  error: string | null;
   fail_class: FailureClass;
   heal_attempts: number;
 }
@@ -663,7 +664,7 @@ export async function listHealableFailedArticles(
   maxRows: number,
 ): Promise<HealableArticle[]> {
   const result = await db.prepare(
-    `SELECT id, fail_class, heal_attempts FROM articles
+    `SELECT id, error, fail_class, heal_attempts FROM articles
      WHERE status = 'failed' AND archived = 0
        AND (
          (fail_class = 'transient' AND heal_attempts < ?) OR
@@ -673,10 +674,11 @@ export async function listHealableFailedArticles(
      ORDER BY added_at ASC
      LIMIT ?`,
   ).bind(caps.transient, caps.unknown, caps.content, maxRows).all<
-    { id: string; fail_class: string; heal_attempts: number }
+    { id: string; error: string | null; fail_class: string; heal_attempts: number }
   >();
   return (result.results ?? []).map((row) => ({
     id: row.id,
+    error: row.error,
     fail_class: row.fail_class as FailureClass,
     heal_attempts: row.heal_attempts,
   }));

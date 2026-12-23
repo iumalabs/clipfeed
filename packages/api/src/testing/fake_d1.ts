@@ -378,7 +378,7 @@ export class FakeD1 implements D1Database {
         .map((r) => ({ id: r.id }));
     }
 
-    if (sql.startsWith("SELECT id, fail_class, heal_attempts FROM articles")) {
+    if (sql.startsWith("SELECT id, error, fail_class, heal_attempts FROM articles")) {
       const [transientCap, unknownCap, contentCap, maxRows] = values as [
         number,
         number,
@@ -396,6 +396,7 @@ export class FakeD1 implements D1Database {
         .slice(0, maxRows);
       return candidates.map((r) => ({
         id: r.id,
+        error: r.error,
         fail_class: r.fail_class,
         heal_attempts: r.heal_attempts,
       }));
