@@ -16,7 +16,7 @@ on:
 
 jobs:
   release-please:
-    runs-on: [self-hosted, general]
+    runs-on: ${{ vars.RUNNER_MODE == 'hosted' && 'ubuntu-latest' || fromJSON('["self-hosted", "general"]') }}
     permissions:
       contents: write
       pull-requests: write
