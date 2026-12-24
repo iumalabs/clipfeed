@@ -2,7 +2,7 @@ import { assertEquals } from "@std/assert";
 import { deriveTelegramWebPreviewUrl, isValidTelegramChannelUrl } from "./telegramConfig.ts";
 
 Deno.test("isValidTelegramChannelUrl - a well-formed https://t.me/<name> URL is valid", () => {
-  assertEquals(isValidTelegramChannelUrl("https://t.me/clipfeedchannel"), true);
+  assertEquals(isValidTelegramChannelUrl("https://t.me/examplechannel"), true);
 });
 
 Deno.test("isValidTelegramChannelUrl - empty string is invalid (the default, unset TELEGRAM_CHANNEL_URL)", () => {
@@ -15,12 +15,12 @@ Deno.test("isValidTelegramChannelUrl - null/undefined are invalid", () => {
 });
 
 Deno.test("isValidTelegramChannelUrl - an http:// (non-https) URL is invalid", () => {
-  assertEquals(isValidTelegramChannelUrl("http://t.me/clipfeedchannel"), false);
+  assertEquals(isValidTelegramChannelUrl("http://t.me/examplechannel"), false);
 });
 
 Deno.test("isValidTelegramChannelUrl - a different domain (not t.me) is invalid", () => {
-  assertEquals(isValidTelegramChannelUrl("https://telegram.me/clipfeedchannel"), false);
-  assertEquals(isValidTelegramChannelUrl("https://example.com/t.me/clipfeedchannel"), false);
+  assertEquals(isValidTelegramChannelUrl("https://telegram.me/examplechannel"), false);
+  assertEquals(isValidTelegramChannelUrl("https://example.com/t.me/examplechannel"), false);
 });
 
 Deno.test("isValidTelegramChannelUrl - a bare https://t.me/ with no channel name is invalid", () => {
@@ -29,7 +29,7 @@ Deno.test("isValidTelegramChannelUrl - a bare https://t.me/ with no channel name
 });
 
 Deno.test("isValidTelegramChannelUrl - a bare domain with no scheme is invalid", () => {
-  assertEquals(isValidTelegramChannelUrl("t.me/clipfeedchannel"), false);
+  assertEquals(isValidTelegramChannelUrl("t.me/examplechannel"), false);
 });
 
 Deno.test("isValidTelegramChannelUrl - unparseable garbage is invalid, not a throw", () => {
@@ -38,8 +38,8 @@ Deno.test("isValidTelegramChannelUrl - unparseable garbage is invalid, not a thr
 
 Deno.test("deriveTelegramWebPreviewUrl - a well-formed URL derives the /s/ web-preview form", () => {
   assertEquals(
-    deriveTelegramWebPreviewUrl("https://t.me/clipfeedchannel"),
-    "https://t.me/s/clipfeedchannel",
+    deriveTelegramWebPreviewUrl("https://t.me/examplechannel"),
+    "https://t.me/s/examplechannel",
   );
 });
 
@@ -52,15 +52,15 @@ Deno.test("deriveTelegramWebPreviewUrl - a channel name with underscores and dig
 
 Deno.test("deriveTelegramWebPreviewUrl - a trailing slash on the channel path is ignored", () => {
   assertEquals(
-    deriveTelegramWebPreviewUrl("https://t.me/clipfeedchannel/"),
-    "https://t.me/s/clipfeedchannel",
+    deriveTelegramWebPreviewUrl("https://t.me/examplechannel/"),
+    "https://t.me/s/examplechannel",
   );
 });
 
 Deno.test("deriveTelegramWebPreviewUrl - a query string (e.g. a ?start= deep-link param) is dropped", () => {
   assertEquals(
-    deriveTelegramWebPreviewUrl("https://t.me/clipfeedchannel?start=promo"),
-    "https://t.me/s/clipfeedchannel",
+    deriveTelegramWebPreviewUrl("https://t.me/examplechannel?start=promo"),
+    "https://t.me/s/examplechannel",
   );
 });
 
@@ -69,7 +69,7 @@ Deno.test("deriveTelegramWebPreviewUrl - invalid/unset input returns null (hides
   assertEquals(deriveTelegramWebPreviewUrl(null), null);
   assertEquals(deriveTelegramWebPreviewUrl(undefined), null);
   assertEquals(deriveTelegramWebPreviewUrl("https://t.me/"), null);
-  assertEquals(deriveTelegramWebPreviewUrl("http://t.me/clipfeedchannel"), null);
-  assertEquals(deriveTelegramWebPreviewUrl("https://telegram.me/clipfeedchannel"), null);
+  assertEquals(deriveTelegramWebPreviewUrl("http://t.me/examplechannel"), null);
+  assertEquals(deriveTelegramWebPreviewUrl("https://telegram.me/examplechannel"), null);
   assertEquals(deriveTelegramWebPreviewUrl("not a url at all"), null);
 });

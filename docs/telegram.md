@@ -102,8 +102,9 @@ works before you've set anything else up. To publish to a channel instead:
 2. Add your bot as an **admin** of the channel, with permission to post messages.
 3. Set `TELEGRAM_CHANNEL_ID` to the channel's `@username` (public channels) or its numeric id, which
    looks like `-100XXXXXXXXXX` (private channels — forward a message from the channel to
-   [@userinfobot](https://t.me/userinfobot) to get it). Either a `[vars]` entry in `wrangler.toml`
-   or a secret works; it isn't sensitive.
+   [@userinfobot](https://t.me/userinfobot) to get it). A `[vars]` entry in `wrangler.toml`, a
+   [repository variable](../README.md#deploying-from-github-actions) or a secret works; it isn't
+   sensitive.
 
 Once set, both drip streams and `/publish` post there instead of your DM. Clear it back to `""` to
 revert to DMs. Manual `/publish` advances the general queue.

@@ -14,6 +14,7 @@ import {
   readKvNamespaceId,
   readVarValue,
   resetInstanceConfig,
+  setVarValue,
   vectorizeIndexExistsInList,
 } from "./setup.ts";
 
@@ -259,11 +260,23 @@ Deno.test("r2BucketExistsInList: returns false for empty/unparseable output", ()
   assertEquals(r2BucketExistsInList("some unrelated wrangler output", "clipfeed-images"), false);
 });
 
-// --- Foreign instance detection, against the committed wrangler.toml ---
+// --- Foreign instance detection, against the real wrangler.toml as an
+// instance that committed its own values would have it ---
 
-const COMMITTED_TOML = await Deno.readTextFile(new URL("../wrangler.toml", import.meta.url));
-const COMMITTED_D1 = readD1DatabaseId(COMMITTED_TOML)!;
-const COMMITTED_KV = readKvNamespaceId(COMMITTED_TOML)!;
+const COMMITTED_D1 = "11111111-2222-3333-4444-555555555555";
+const COMMITTED_KV = "a".repeat(32);
+const COMMITTED_TOML = INSTANCE_VARS.reduce(
+  (toml, key) => setVarValue(toml, key, `value-of-${key}`),
+  patchKvNamespaceId(
+    patchD1DatabaseId(
+      resetInstanceConfig(
+        await Deno.readTextFile(new URL("../wrangler.toml", import.meta.url)),
+      ),
+      COMMITTED_D1,
+    ),
+    COMMITTED_KV,
+  ),
+);
 
 Deno.test("detectInstanceOwnership: tells the owner's account from a fork's", () => {
   const detect = (d1: string[], kv: string[]) => detectInstanceOwnership(COMMITTED_TOML, d1, kv);

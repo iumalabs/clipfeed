@@ -69,6 +69,13 @@ export function readVarValue(toml: string, key: string): string {
   return toml.match(new RegExp(`^${key}\\s*=\\s*"([^"]*)"`, "m"))?.[1] ?? "";
 }
 
+export function setVarValue(toml: string, key: string, value: string): string {
+  return toml.replace(
+    new RegExp(`^(${key}\\s*=\\s*)"[^"]*"`, "m"),
+    (_, prefix: string) => `${prefix}"${value}"`,
+  );
+}
+
 export function readKvNamespaceId(toml: string): string | null {
   return toml.match(/\[\[kv_namespaces\]\][\s\S]*?id\s*=\s*"([^"]*)"/)?.[1] ?? null;
 }
@@ -154,9 +161,9 @@ export function r2BucketExistsInList(listOutput: string, name: string): boolean 
   });
 }
 
-// The committed wrangler.toml carries the ids and public vars of the upstream
-// instance. Decides whether the ids belong to the logged-in account: a fork's
-// account has neither, so its file is reset to placeholders and setup
+// A fork can inherit a wrangler.toml with the ids and public vars of someone
+// else's instance. Decides whether the ids belong to the logged-in account: a
+// fork's account has neither, so its file is reset to placeholders and setup
 // provisions its own resources. Account mismatch on only one id is ambiguous
 // (a deleted resource, or a half-edited file) and is left for the user.
 export type InstanceOwnership = "own" | "foreign" | "mixed";
@@ -185,13 +192,17 @@ export const INSTANCE_VARS = [
   "CONTACT_EMAIL",
 ] as const;
 
+export function resetD1DatabaseId(toml: string): string {
+  return toml.replace(/^(database_id\s*=\s*)"[^"]*"/m, '$1"PLACEHOLDER"');
+}
+
+export function resetKvNamespaceId(toml: string): string {
+  return toml.replace(/(\[\[kv_namespaces\]\][\s\S]*?^id\s*=\s*)"[^"]*"/m, '$1"PLACEHOLDER"');
+}
+
 export function resetInstanceConfig(toml: string): string {
-  let next = toml
-    .replace(/^(database_id\s*=\s*)"[^"]*"/m, '$1"PLACEHOLDER"')
-    .replace(/(\[\[kv_namespaces\]\][\s\S]*?^id\s*=\s*)"[^"]*"/m, '$1"PLACEHOLDER"');
-  for (const key of INSTANCE_VARS) {
-    next = next.replace(new RegExp(`^(${key}\\s*=\\s*)"[^"]*"`, "m"), '$1""');
-  }
+  let next = resetKvNamespaceId(resetD1DatabaseId(toml));
+  for (const key of INSTANCE_VARS) next = setVarValue(next, key, "");
   return next;
 }
 
@@ -453,7 +464,10 @@ function printChecklist(created: string[], reused: string[]): void {
   }
   console.log("\nManual steps remaining:");
   console.log(
-    "  - wrangler.toml was patched with real IDs — review the diff and commit it yourself.",
+    "  - wrangler.toml was patched with real IDs. Commit it, or, to deploy from GitHub Actions",
+  );
+  console.log(
+    "    without committing them, set them as repository variables (see README.md).",
   );
   console.log(
     "  - AI Gateway: create an authenticated Gateway with Unified Billing credits and no",

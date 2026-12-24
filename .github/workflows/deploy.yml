@@ -84,6 +84,21 @@ jobs:
         if: env.HAS_DEPLOY_SECRETS == 'true'
         run: deno task build
 
+      # wrangler.toml is committed without instance values. This fills them from
+      # the repository variables, and fails here if the D1 or KV id is missing.
+      - name: Apply instance config
+        if: env.HAS_DEPLOY_SECRETS == 'true'
+        env:
+          D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+          KV_NAMESPACE_ID: ${{ vars.KV_NAMESPACE_ID }}
+          PUBLIC_BASE_URL: ${{ vars.PUBLIC_BASE_URL }}
+          REPO_URL: ${{ vars.REPO_URL }}
+          TELEGRAM_CHANNEL_ID: ${{ vars.TELEGRAM_CHANNEL_ID }}
+          TELEGRAM_CHANNEL_URL: ${{ vars.TELEGRAM_CHANNEL_URL }}
+          TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+          CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL }}
+        run: deno run --allow-env --allow-read=wrangler.toml --allow-write=wrangler.toml scripts/instance-config.ts
+
       - name: Apply D1 migrations
         if: env.HAS_DEPLOY_SECRETS == 'true'
         uses: cloudflare/wrangler-action@v4

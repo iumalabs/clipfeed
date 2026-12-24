@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { installFixedClock } from "../fixtures/clock.ts";
 
-// Task 56: "Subscribe on Telegram" banner. The e2e harness's wrangler.toml
-// passes TELEGRAM_CHANNEL_URL through unchanged from the real config (see
-// scripts/e2e/run.ts — it only regex-patches two timeout vars), so these
+// Task 56: "Subscribe on Telegram" banner. The e2e harness sets
+// REPO_URL and TELEGRAM_CHANNEL_URL to example values in its copy of
+// wrangler.toml (see scripts/e2e/run.ts), so these
 // tests exercise the "configured" half live; the "unset/invalid" half is
 // covered by the pure isValidTelegramChannelUrl unit tests
 // (packages/web/src/lib/api/telegramConfig_test.ts) since there's no
@@ -92,7 +92,7 @@ test.describe("header icon and footer link", () => {
     const icons = page.locator(".app-header .icon-button");
     const labels = await icons.evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
     // Theme toggle is always first; GitHub and Telegram (both config-gated,
-    // both configured in this repo's own wrangler.toml) must follow it in
+    // both configured by the e2e harness) must follow it in
     // that order, immediately before the trailing icon-buttons (if any).
     const themeIdx = labels.findIndex((l) => l && /тему|theme/i.test(l));
     const githubIdx = labels.findIndex((l) => l && /GitHub/i.test(l));

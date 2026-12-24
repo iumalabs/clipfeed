@@ -7,7 +7,7 @@
     "package:extension": "deno run -A scripts/build.ts --extension-only && deno run -A scripts/zip-extension.ts",
     "setup": "deno run -A scripts/ensure-hooks.ts && deno run -A scripts/setup.ts",
     "telegram:setup": "deno run -A scripts/telegram-setup.ts",
-    "deploy": "deno task build && deno run -A npm:wrangler deploy",
+    "deploy": "deno run -A scripts/instance-config.ts && deno task build && deno run -A npm:wrangler deploy",
     "test": "deno test -A",
     "eval:models": "deno run --allow-env=CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN,CLIPFEED_D1_ID,CF_AI_GATEWAY_ID --allow-net=api.cloudflare.com --allow-read --allow-write scripts/model-eval.ts",
     "eval:ranker:sample": "deno run --allow-env=AGENT_DAILY_PICKS,INTEREST_TOPICS --allow-net=hacker-news.firebaseio.com,feeds.arstechnica.com,www.theverge.com,simonwillison.net,blog.cloudflare.com,www.technologyreview.com,www.tomshardware.com,www.phoronix.com,lwn.net,www.servethehome.com,feeds.feedburner.com --allow-read --allow-write scripts/model-eval.ts ranker-sample",
