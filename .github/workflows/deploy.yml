@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   check:
-    runs-on: [self-hosted, general]
+    runs-on: ${{ vars.RUNNER_MODE == 'hosted' && 'ubuntu-latest' || fromJSON('["self-hosted", "general"]') }}
     steps:
       - name: Validate release commit
         env:
@@ -53,7 +53,7 @@ jobs:
 
   deploy:
     needs: check
-    runs-on: [self-hosted, deploy]
+    runs-on: ${{ vars.RUNNER_MODE == 'hosted' && 'ubuntu-latest' || fromJSON('["self-hosted", "deploy"]') }}
     # A fork's repo has no Cloudflare secrets configured — every step below
     # is individually gated on this so the job finishes green (steps show as
     # skipped) instead of red. Job-level `if:` can't read this same job's own

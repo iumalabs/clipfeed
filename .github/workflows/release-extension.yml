@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   package:
-    runs-on: [self-hosted, general]
+    runs-on: ${{ vars.RUNNER_MODE == 'hosted' && 'ubuntu-latest' || fromJSON('["self-hosted", "general"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
