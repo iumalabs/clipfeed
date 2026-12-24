@@ -26,9 +26,9 @@
     "url": "https://www.technologyreview.com/feed/"
   },
   {
-    "id": "tomshardware",
+    "id": "techspot",
     "type": "rss",
-    "url": "https://www.tomshardware.com/feeds.xml"
+    "url": "https://www.techspot.com/backend.xml"
   },
   {
     "id": "phoronix",
@@ -36,9 +36,9 @@
     "url": "https://www.phoronix.com/rss.php"
   },
   {
-    "id": "lwn",
+    "id": "linuxiac",
     "type": "rss",
-    "url": "https://lwn.net/headlines/rss"
+    "url": "https://linuxiac.com/feed/"
   },
   {
     "id": "servethehome",

@@ -108,8 +108,8 @@ Deno.test("loadCurationConfig: the real curation.json's quotas fit within 50% of
 });
 
 Deno.test("loadCurationConfig: unknown priority source ids (relative to the `sources` passed in) are dropped", () => {
-  // The real curation.json lists "phoronix"/"lwn"/"thehackernews"; passing
-  // a `sources` list that only recognizes "phoronix" drops the other two.
+  // The real curation.json lists "phoronix"/"thehackernews"; passing
+  // a `sources` list that only recognizes "phoronix" drops the other.
   const config = loadCurationConfig(
     [{ id: "phoronix", type: "rss", url: "https://example.com/rss" }],
     10,
