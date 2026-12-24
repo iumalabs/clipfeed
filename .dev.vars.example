@@ -160,6 +160,10 @@
 # "saved" reply). [vars] default "" (no scheme/domain baked in, per the
 # forkability policy); links are simply omitted from bot messages when this
 # is empty.
+# In production, set this and REPO_URL, CONTACT_EMAIL, TELEGRAM_CHANNEL_ID,
+# TELEGRAM_CHANNEL_URL and TURNSTILE_SITE_KEY in wrangler.toml, or as GitHub
+# repository variables together with D1_DATABASE_ID and KV_NAMESPACE_ID (see
+# README.md "Deploying from GitHub Actions"). The two ids are not used locally.
 # PUBLIC_BASE_URL=
 
 # Your fork's repo URL, e.g. https://github.com/you/clipfeed — shown as a

@@ -415,12 +415,10 @@ deno run -A npm:wrangler d1 migrations apply DB --local
 Against your real (remote) database, `deno task setup` applies migrations for you — see
 [Deploy your own (fork)](../README.md#deploy-your-own-fork).
 
-**Forkers note:** the `database_id` and KV `id` in `wrangler.toml` belong to whoever last ran
-`deno task setup` in this checkout — if you fork a repo where someone already deployed, those ids
-point at _their_ Cloudflare resources, not yours. `deno task setup` only replaces ids that are still
-the literal placeholder `"PLACEHOLDER"`, so if you're forking a repo with real ids already
-committed, reset both back to `"PLACEHOLDER"` in `wrangler.toml` first, then run `deno task setup`
-to create/reuse resources under your own login.
+**Forkers note:** `wrangler.toml` is committed with `"PLACEHOLDER"` as the `database_id` and KV
+`id`. `deno task setup` replaces them with your own, and also replaces ids it finds there that are
+not in your account. For deploys from GitHub Actions the ids can come from repository variables
+instead, see [Deploying from GitHub Actions](../README.md#deploying-from-github-actions).
 
 ## Queue-based pipeline execution
 

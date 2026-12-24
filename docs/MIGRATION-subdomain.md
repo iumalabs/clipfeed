@@ -64,6 +64,6 @@ and new hostnames actually are.
 - `TURNSTILE_SECRET_KEY` — unaffected by which hostname the widget is allowed on.
 - Any D1/KV/Queue resource — none of them are hostname-scoped.
 - `PUBLIC_BASE_URL` in the committed `wrangler.toml` — it ships as `""` (fork-friendly default);
-  this repo never hardcodes a real deployment's domain. The owner's real value lives only in their
-  own deployed environment (set via `wrangler secret put PUBLIC_BASE_URL` or a local, uncommitted
-  `wrangler.toml` edit), never in a commit.
+  this repo never hardcodes a real deployment's domain. Update the `PUBLIC_BASE_URL` repository
+  variable instead (see
+  [Deploying from GitHub Actions](../README.md#deploying-from-github-actions)).

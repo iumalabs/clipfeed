@@ -8,6 +8,7 @@
 // directory `deno task dev` reads/writes), so running the suite can't wipe
 // or corrupt a developer's local manually-added test articles. Everything
 // this script writes lives under `.wrangler-e2e/`, itself gitignored.
+import { setVarValue } from "../setup.ts";
 import { buildSeedSql } from "./seed-sql.ts";
 
 const PORT = Deno.env.get("E2E_PORT") ?? "8799";
@@ -34,8 +35,8 @@ const HEALTH_POLL_INTERVAL_MS = 1000;
 // wrangler.toml's [vars] (confirmed empirically while building this harness —
 // the CLI override is silently ignored for keys the config file already
 // sets). The only reliable override is a real config file, so this generates
-// a throwaway copy of wrangler.toml with just these two lines patched, and
-// every wrangler invocation below uses `--config` to point at it instead.
+// a throwaway patched copy of wrangler.toml, and every wrangler invocation
+// below uses `--config` to point at it instead.
 // It's written into the REPO ROOT (not a temp dir) because `main`/[assets]
 // directory/`migrations_dir` in wrangler.toml are relative paths resolved
 // against the CONFIG FILE's own location, not the process cwd — placing the
@@ -65,6 +66,11 @@ async function writeE2EWranglerConfig(): Promise<void> {
       "writeE2EWranglerConfig: neither PENDING_TIMEOUT_MIN nor QUEUE_WAIT_TIMEOUT_MIN matched in wrangler.toml — check the pattern still matches after any config changes",
     );
   }
+
+  // The committed file has no instance values; the header links and the
+  // Telegram banner are only rendered when these are set.
+  patched = setVarValue(patched, "REPO_URL", "https://github.com/example/clipfeed");
+  patched = setVarValue(patched, "TELEGRAM_CHANNEL_URL", "https://t.me/example");
 
   // The [ai] and [[vectorize]] bindings are remote-only — even just
   // DECLARING them makes `wrangler dev` try to "establish a remote

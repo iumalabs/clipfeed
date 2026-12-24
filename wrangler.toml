@@ -22,13 +22,13 @@ CF_AI_GATEWAY_ID = "default"
 DAILY_SUMMARY_LIMIT = 120
 # Ranking is independent of the summary route. Clef Flash uses Workers AI Standard billing.
 RANK_MODEL = "@cf/cloudflare/clef-flash"
-TURNSTILE_SITE_KEY = "0x4AAAAAAD5FSIrh2Xu_PuNh"
-PUBLIC_BASE_URL = "https://clipfeed.iuma.dev"
+TURNSTILE_SITE_KEY = ""
+PUBLIC_BASE_URL = ""
 # Shown as a GitHub icon link in the header and the footer's license link
 # (see GET /api/config, Header.tsx, Footer.tsx) — [vars] default "" (per the
 # forkability policy, never an owner-specific default), so both links are
 # simply hidden until you set this to your own fork's repo URL.
-REPO_URL = "https://github.com/iumalabs/clipfeed"
+REPO_URL = ""
 # Two summary generations with fallback (up to 120s each), two judge checks
 # with retries (up to 180s each), and article processing overhead.
 PENDING_TIMEOUT_MIN = 12
@@ -66,7 +66,7 @@ AUTOBLOCK_TTL_DAYS = "60"
 # 0 disables the stream and its polling). A manually-added article's immediate publish
 # (Task 66) is exempt from both caps — see telegram-publish.ts's
 # publishArticleNow doc comment.
-TELEGRAM_CHANNEL_ID = "@clipfeedchannel"
+TELEGRAM_CHANNEL_ID = ""
 # Task 56: the public https://t.me/<name> link for HUMANS to subscribe —
 # distinct from TELEGRAM_CHANNEL_ID above, which is the internal id the
 # publisher POSTs to and is never itself a clickable/shareable URL. Powers
@@ -74,7 +74,7 @@ TELEGRAM_CHANNEL_ID = "@clipfeedchannel"
 # FilterSheet.tsx) — [vars] default "" (per the forkability policy), and
 # only a well-formed https://t.me/ URL renders the banner at all, so an
 # unset or malformed value just hides it everywhere.
-TELEGRAM_CHANNEL_URL = "https://t.me/clipfeedchannel"
+TELEGRAM_CHANNEL_URL = ""
 PUBLISH_START_HOUR_UTC = "2"
 PUBLISH_END_HOUR_UTC = "18"
 PUBLISH_ENABLED = "true"
@@ -216,12 +216,12 @@ not_found_handling = "single-page-application"
 [[d1_databases]]
 binding = "DB"
 database_name = "clipfeed"
-database_id = "44591469-9b64-48e4-8799-0330f5f8382e"
+database_id = "PLACEHOLDER"
 migrations_dir = "migrations"
 
 [[kv_namespaces]]
 binding = "CACHE"
-id = "8e4fddfbda204322a609830cc771124f"
+id = "PLACEHOLDER"
 
 # Article pipeline execution (fetch -> extract -> summarize -> persist) runs
 # in the queue consumer below, not in the request handler's ctx.waitUntil()
