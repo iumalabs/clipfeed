@@ -1,4 +1,5 @@
 import { assertEquals } from "@std/assert";
+import { parseHTML } from "linkedom";
 import {
   buildPublishCaption,
   buildPublishPost,
@@ -38,8 +39,7 @@ function linkCount(text: string): number {
 
 // The text Telegram applies its caps to.
 function visibleText(html: string): string {
-  return html.replace(/<[^>]+>/g, "")
-    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  return parseHTML(`<p>${html}</p>`).document.querySelector("p")!.textContent;
 }
 
 Deno.test("buildPublishPost: renders title (bold), tldr, bullets, a card link, and a source link", () => {
