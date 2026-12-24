@@ -1,16 +1,16 @@
 # Model Evaluation Results
 
-Status: preliminary. These samples support a limited Luna canary. A decision on the default model
-requires production quality and cost data.
+Status: the models in the table below are in production. The samples are small and no human has
+independently reviewed the summaries, so the quality results remain preliminary.
 
 ## Model decisions
 
-| Role                | Decision                                | Evidence and next gate                                                                                                                                                                                                                                                                                                                     |
-| ------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Summary generation  | Use GPT-6 Luna with Haiku 5.5 fallback. | Holdout and ten-article replay favored Luna on quality, latency, and cost; the summary canary and production rollout evidence are recorded in this document and `docs/architecture.md`.                                                                                                                                                    |
-| Source verification | Use Clef Flash.                         | Clef Flash won the development/holdout comparison (29/30 vs 28/30), aligned D1 replay (150/154 claim agreement, 0/20 gate changes), and the follow-up 72-claim comparison. `FAITHFULNESS_JUDGE_MODEL` is `@cf/cloudflare/clef-flash`.                                                                                                      |
-| Article ranking     | Use Clef Flash.                         | On the 24-candidate production-filtered pool with blind human labels, Clef Flash reached 100% precision and topic agreement at $0.00034/batch and 2.35 s. GPT-6 Luna matched quality only with a 1200-token cap; Llama 4 Scout was slower, costlier, and had lower precision/topic agreement. `RANK_MODEL` is `@cf/cloudflare/clef-flash`. |
-| Billing comparison  | Defer cost-based selection.             | The runner has token-based estimates, not invoice data. The current Wrangler OAuth session cannot read AI Gateway billing metadata.                                                                                                                                                                                                        |
+| Role                | Decision                                      | Evidence and next gate                                                                                                                                                                                                                                                                                                                     |
+| ------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Summary generation  | Use GPT-6 Luna with Haiku 5.5 fallback.       | Holdout and ten-article replay favored Luna on quality, latency, and cost; the summary canary and production rollout evidence are recorded in this document and `docs/architecture.md`.                                                                                                                                                    |
+| Source verification | Use Clef Flash.                               | Clef Flash won the development/holdout comparison (29/30 vs 28/30), aligned D1 replay (150/154 claim agreement, 0/20 gate changes), and the follow-up 72-claim comparison. `FAITHFULNESS_JUDGE_MODEL` is `@cf/cloudflare/clef-flash`.                                                                                                      |
+| Article ranking     | Use Clef Flash.                               | On the 24-candidate production-filtered pool with blind human labels, Clef Flash reached 100% precision and topic agreement at $0.00034/batch and 2.35 s. GPT-6 Luna matched quality only with a 1200-token cap; Llama 4 Scout was slower, costlier, and had lower precision/topic agreement. `RANK_MODEL` is `@cf/cloudflare/clef-flash`. |
+| Billing comparison  | Keep token-based estimates as an upper guide. | AI Gateway logged 12% to 16% less for Luna than the runner's catalog-rate estimate. See [Larger Luna sample](#larger-luna-sample). The logged cost has not been compared with an invoice.                                                                                                                                                  |
 
 The model decisions above reflect the production routing currently recorded in `wrangler.toml` and
 `docs/architecture.md`. Historical pilots below retain their original baseline labels where noted.
@@ -385,15 +385,64 @@ Scout found more relevant picks (4/15 vs 3/15) but selected one not-relevant can
 `@cf/cloudflare/clef-flash`. The sample is one 24-candidate pool with one reviewer, so future
 comparisons should continue to add independent production-filtered pools.
 
+## Larger Luna sample
+
+On December 24, 2026, GPT-6 Luna summarized 40 production articles that no earlier evaluation had
+used. The run called the production summary function with the strict schema, at most two attempts
+and the 60-second deadline. Haiku was disabled, so every result is Luna's own.
+
+The articles were drawn with a fixed random seed from agent-added, ready articles saved from
+December 10 to 23, with at most three per site. They came from 30 sites, were all in English, and
+had 331 to 30,000 characters of saved text. Articles that failed in production were not in the pool,
+which may favor Luna slightly.
+
+| Measure                            |   Result |
+| ---------------------------------- | -------: |
+| Valid first pass                   |    36/40 |
+| Valid with retry                   |    40/40 |
+| Requests                           |       44 |
+| Median latency                     |   6.79 s |
+| Slowest article                    |  18.13 s |
+| Cost per article, token estimate   | $0.00080 |
+| Cost per article, AI Gateway logs  | $0.00071 |
+| Passed the Clef Flash source check |    38/40 |
+
+Three first attempts failed validation and one hit the token limit. All four passed on the second
+attempt.
+
+The assistant compared both judge failures with their sources. The three claims marked as
+contradicted are all stated in the saved text, so both failures are false alarms. The assistant then
+read ten summaries, picked at random from those with no judge flags and 1,000 to 7,000 characters of
+source text. Eight had no factual problem. One swapped who passed a shortlist to whom, and one
+rendered "up to 30% less memory" as a phrase that can be read as "down to 30%". The judge missed
+both. This was not an independent review.
+
+Two of the 40 summaries said that the article gave no details. The saved text of those pages lacked
+the main paragraph, which is an extraction problem and not a Luna error.
+
+### Production since the strict schema
+
+Version 1.7.0 introduced the strict schema and the Haiku fallback on December 23 at 20:03 UTC. By
+09:38 UTC on December 24, production had generated 48 summaries: 46 on Luna's first attempt, one on
+its second, and one through Haiku after a failed Luna request. One of 49 Luna requests returned an
+invalid draft. In the logs kept from December 19 to 23, 110 of 251 did.
+
+### Logged cost
+
+| Luna requests                  | Requests | Token estimate | AI Gateway logs | Difference |
+| ------------------------------ | -------: | -------------: | --------------: | ---------: |
+| This evaluation                |       44 |       $0.03219 |        $0.02821 |       -12% |
+| Production, December 23 and 24 |       88 |       $0.06587 |        $0.05503 |       -16% |
+
+The estimate uses catalog rates without any discount. The reason for the difference was not checked.
+
 ## Next steps
 
-The models in the table at the top are in production. What remains:
+1. Adjudicate the two highlighted holdout items and collect another independently labeled holdout
+   sample. This needs a human reviewer. Do not use holdout examples to tune prompts or thresholds.
+2. Have a human review a sample of Luna summaries for factual errors that the Clef Flash judge
+   misses, such as swapped roles.
+3. Compare the AI Gateway logs with a Cloudflare invoice.
 
-1. Check the share of rejected Luna drafts and the fallback outcomes in production after the strict
-   schema and the Haiku fallback are deployed.
-2. Evaluate Luna on a larger reserved sample.
-3. Adjudicate the two highlighted holdout items and collect another independently labeled holdout
-   sample. Do not use holdout examples to tune prompts or thresholds.
-4. Compare actual Cloudflare billing for each route with the runner's token-based estimates.
-5. Check whether Kimi can satisfy the request deadline with a supported configuration before
-   expanding its evaluation.
+Kimi K3.1 Pro is no longer a candidate. It missed the request deadline in nine of ten cases, and
+Haiku 5.5 now covers the fallback.
