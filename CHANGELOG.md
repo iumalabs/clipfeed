@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.8.0](https://github.com/iumalabs/clipfeed/compare/v1.7.1...v1.8.0) (2026-12-24)
+
+
+### Features
+
+* **agent:** replace Tom's Hardware and LWN with TechSpot and Linuxiac ([#204](https://github.com/iumalabs/clipfeed/issues/204)) ([73329a5](https://github.com/iumalabs/clipfeed/commit/73329a5c7193efc78d430bb6c9f67e3612c8ee3b))
+* **telegram:** link the source line to the original article ([#207](https://github.com/iumalabs/clipfeed/issues/207)) ([292ad41](https://github.com/iumalabs/clipfeed/commit/292ad41798b8ab4222e4693bd4417aa31e529fd8))
+
+
+### Bug Fixes
+
+* **extract:** keep split article bodies and ignore sidebars ([#215](https://github.com/iumalabs/clipfeed/issues/215)) ([862cbcc](https://github.com/iumalabs/clipfeed/commit/862cbcc6c69afb448c0862929e839acd3b850d2f))
+* **web:** drop feed pages that belong to a previous filter ([#210](https://github.com/iumalabs/clipfeed/issues/210)) ([232e5d3](https://github.com/iumalabs/clipfeed/commit/232e5d335dc762a0271b7d572bae8fda9ef87060))
+
 ## [1.7.1](https://github.com/iumalabs/clipfeed/compare/v1.7.0...v1.7.1) (2026-12-24)
 
 
