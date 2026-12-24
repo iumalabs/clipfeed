@@ -187,6 +187,8 @@ by default).
   and dormant Turnstile support.
 - [docs/chrome-extension.md](docs/chrome-extension.md) — extension build, development load and store
   publishing.
+- [docs/repair-articles.md](docs/repair-articles.md) — re-extracting stored articles after an
+  extractor fix.
 - [docs/api.md](docs/api.md) — interactive Swagger UI and hand-maintained OpenAPI spec.
 
 ## License
