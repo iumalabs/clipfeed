@@ -162,12 +162,12 @@ Keep the cron at 15 minutes: with `*/30` the security queue never gets a turn.
 
 Both streams post the same standalone format (title in bold, the TL;DR, the key-point bullets, a
 "Читать полностью →" link to its card via `PUBLIC_BASE_URL + "/a/<id>"` — a real path, not a hash
-fragment; see [Link previews](#link-previews-get-aid) below — and a plain-text source line with just
-the domain). Each message therefore contains **exactly one** link, the ClipFeed card, so Telegram's
-own link-preview crawler builds its preview from that card instead of the original article. With the
-stock config that is up to `25` general + `15` security = `40` drip posts per UTC day, bounded
-independently by the caps and the 2–18 UTC window. An article is marked published the moment it's
-posted (or skipped — see below) so it's never sent twice, even across restarts or config changes.
+fragment; see [Link previews](#link-previews-get-aid) below — and a source line whose domain name
+links to the original article). The second link does not change the preview: photo posts have none,
+and text posts pin it to the ClipFeed card. With the stock config that is up to `25` general + `15`
+security = `40` drip posts per UTC day, bounded independently by the caps and the 2–18 UTC window.
+An article is marked published the moment it's posted (or skipped — see below) so it's never sent
+twice, even across restarts or config changes.
 
 ## Security stream (The Hacker News)
 
