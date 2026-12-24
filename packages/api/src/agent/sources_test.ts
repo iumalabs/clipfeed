@@ -29,9 +29,9 @@ Deno.test("SOURCES: loaded from sources.json, matches the documented eleven entr
     "simonwillison",
     "cloudflare",
     "mittr",
-    "tomshardware",
+    "cnxsoftware",
     "phoronix",
-    "lwn",
+    "linuxiac",
     "servethehome",
     "thehackernews",
   ]);

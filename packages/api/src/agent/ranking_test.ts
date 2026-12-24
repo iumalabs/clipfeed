@@ -1047,7 +1047,7 @@ Deno.test("rankCandidates: a saved title OLDER than the 48h window does not supp
 // --- ignored when `sources` (sources.json) doesn't recognize them ---
 
 Deno.test("rankCandidates: priority sources from curation.json that aren't passed in `sources` never get a forced/guaranteed slot", async () => {
-  // curation.json lists "phoronix"/"lwn"/"thehackernews" as priority
+  // curation.json lists "phoronix"/"thehackernews" as priority
   // sources — passing an empty `sources` list (the default) means
   // validatePrioritySources rejects all of them as unknown, so general fill
   // alone determines the outcome; this just documents that behavior rather
