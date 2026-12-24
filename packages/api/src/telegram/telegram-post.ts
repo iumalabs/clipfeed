@@ -3,13 +3,11 @@
 // Separate module from telegram-digest.ts (which still formats the manual
 // /digest command's output — a different shape entirely).
 //
-// Task 32 Part B: the post links to the ClipFeed card ONLY — the original
-// article link already lives inside that card. Telegram's link-preview
-// crawler builds its preview from whichever URL(s) appear in the message,
-// so a message with two links (the card + the source) let Telegram pick
-// the source link for its preview instead, defeating the whole point of
-// GET /a/:id. The source attribution is now plain text (a domain name,
-// no href) so the card link is the ONLY <a> in the message.
+// The post has two links: the ClipFeed card and, on the source line, the
+// original article. A plain-text domain is not an option there: Telegram turns
+// it into a link to the site's home page. The second link does not affect the
+// preview, because a photo post has none and a text post pins it to the card
+// with link_preview_options.url (see telegram-publish.ts).
 
 const MAX_MESSAGE_CHARS = 4096;
 // Task 47 Part B §2: Telegram's own cap for a sendPhoto caption with
@@ -86,11 +84,18 @@ function renderMessage(
       `Читать полностью → <a href="${escapeHtmlAttr(url)}">${escapeHtml(url)}</a>`,
     );
   }
-  // Plain text, no <a> — see the module doc comment above for why: this
-  // message must contain at most one link (the card link), or Telegram's
-  // crawler may preview the source instead of the ClipFeed card.
-  lines.push("", `Источник: ${escapeHtml(domainFor(input))}`);
+  lines.push(
+    "",
+    `Источник: <a href="${escapeHtmlAttr(input.url)}">${escapeHtml(domainFor(input))}</a>`,
+  );
   return lines.join("\n");
+}
+
+// Telegram applies its caps to the text left after parsing the HTML, so link
+// targets don't count. Other tags and entities are still counted, which only
+// errs on the short side.
+function countedLength(message: string): number {
+  return message.replace(/<a href="[^"]*">/g, "").length;
 }
 
 // Respects the given char cap by truncating bullets first (dropped one at a
@@ -104,14 +109,14 @@ function buildMessage(input: PublishPostInput, publicBaseUrl: string, maxChars: 
   let bullets = input.bullets_ru;
   let message = renderMessage(input, publicBaseUrl, bullets, input.tldr_ru);
 
-  while (message.length > maxChars && bullets.length > 0) {
+  while (countedLength(message) > maxChars && bullets.length > 0) {
     bullets = bullets.slice(0, -1);
     message = renderMessage(input, publicBaseUrl, bullets, input.tldr_ru);
   }
 
   let tldr = input.tldr_ru;
-  while (message.length > maxChars && tldr.length > 0) {
-    const overshoot = message.length - maxChars;
+  while (countedLength(message) > maxChars && tldr.length > 0) {
+    const overshoot = countedLength(message) - maxChars;
     const cut = Math.max(1, overshoot);
     tldr = tldr.length > cut ? `${tldr.slice(0, tldr.length - cut - 1)}…` : "";
     message = renderMessage(input, publicBaseUrl, bullets, tldr);
