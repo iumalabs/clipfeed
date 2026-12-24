@@ -669,6 +669,19 @@ Deno.test("validateSummary: more than 6 tags is a violation", () => {
   if (!result.ok) assertEquals(result.violations.some((v) => v.includes("tags")), true);
 });
 
+Deno.test("validateSummary: malformed tags are dropped without rejecting the draft", () => {
+  const result = validateSummary(
+    makeValidSummary({ tags: ["marvel", "comics м", "lang_original м"] }),
+  );
+  assertEquals(result.ok && result.value.tags, ["marvel"]);
+});
+
+Deno.test("validateSummary: a draft with only malformed tags is rejected", () => {
+  const result = validateSummary(makeValidSummary({ tags: ["comics м", "lang_original"] }));
+  assertEquals(result.ok, false);
+  if (!result.ok) assertEquals(result.violations.some((v) => v.includes("tags")), true);
+});
+
 Deno.test("validateSummary: 1 and 6 tags are both fine (boundaries)", () => {
   assertEquals(validateSummary(makeValidSummary({ tags: ["one"] })).ok, true);
   assertEquals(

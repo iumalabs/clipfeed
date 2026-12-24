@@ -467,6 +467,11 @@ repaired **independently** — their counts may legitimately differ afterward (n
 indexes one language's bullets against the other's; `renderSummaryMarkdown` and the SPA's
 `summaryFields.ts` are both already scoped to a single language at a time).
 
+`validateSummary()` also drops malformed tags from a draft: a tag that mixes Latin and Cyrillic
+letters (`comics м`) or repeats a summary field name (`lang_original`). It logs the counts as
+`summary_tags_dropped`. The draft is rejected only if no usable tag is left. Tags added by hand are
+not filtered this way.
+
 **`DAILY_SUMMARY_LIMIT`** (default `120`) caps individual summary-model requests per UTC day.
 Initial summaries, retries, fallback, faithfulness regeneration and on-demand English generation all
 count. Ranking, judging and embeddings have separate usage. D1 reserves the initial Luna and Haiku
