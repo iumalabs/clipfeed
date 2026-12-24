@@ -22,23 +22,16 @@ export const MAX_TEXT_CHARS = 30_000;
 // spared — extractPublishedDate (below) reads `datePublished` out of them,
 // and they carry no visible text Readability would ever score as article
 // content, so keeping them costs nothing.
-const OTHER_NOISE_TAG_PATTERN = /<(style|svg|template)\b[^>]*>[\s\S]*?<\/\1>/gi;
-const HTML_COMMENT_PATTERN = /<!--[\s\S]*?-->/g;
+//
+// Comments and tags share one pattern so that whichever starts first wins: a
+// "<!--" inside a <style> is CSS text, not a comment, and a "<style>" inside a
+// comment is not a tag.
+const NOISE_PATTERN = /<!--[\s\S]*?-->|<(style|svg|template)\b[^>]*>[\s\S]*?<\/\1>/gi;
 
-function replaceUntilStable(input: string, pattern: RegExp, replacement: string): string {
+function stripCommentsAndNoiseTags(input: string): string {
   let current = input;
   while (true) {
-    const next = current.replace(pattern, replacement);
-    if (next === current) return next;
-    current = next;
-  }
-}
-
-function stripHtmlCommentsCompletely(input: string): string {
-  let current = input;
-  while (true) {
-    const withoutComments = replaceUntilStable(current, HTML_COMMENT_PATTERN, "");
-    const next = replaceUntilStable(withoutComments, OTHER_NOISE_TAG_PATTERN, "");
+    const next = current.replace(NOISE_PATTERN, "");
     if (next === current) return next;
     current = next;
   }
@@ -106,7 +99,7 @@ function stripLargeScriptContentForSizeBound(html: string): string {
 }
 
 function stripNoise(html: string): string {
-  return stripHtmlCommentsCompletely(stripLargeScriptContentForSizeBound(html));
+  return stripCommentsAndNoiseTags(stripLargeScriptContentForSizeBound(html));
 }
 
 // 1.5 MB — applied AFTER noise-stripping, so a legitimately large article

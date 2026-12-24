@@ -111,3 +111,28 @@ Deno.test("extractArticle: an unterminated <script> tag does not crash extractio
 
   assert(result.textContent.includes("Real article content"));
 });
+
+Deno.test("extractArticle: a '<!--' inside a <style> does not swallow the article (thehackernews.com)", () => {
+  const html = `<html><head><title>T</title>
+    <style>
+<!-- /*<style id='page-skin-1' type='text/css'>
+*/
+</style>
+    <style>.a { color: red; }</style></head><body>
+    <!-- ad slot -->
+    <article><p>${"Real article content. ".repeat(50)}</p></article>
+    <style>.b { color: blue; }</style></body></html>`;
+
+  const { textContent } = extractArticle(html);
+
+  assert(textContent.includes("Real article content."));
+  assertEquals(textContent.includes("color:"), false);
+});
+
+Deno.test("extractArticle: a <style> inside a comment does not swallow the article", () => {
+  const html = `<html><body><!-- <style> --><article><p>${
+    "Real article content. ".repeat(50)
+  }</p></article><style>.b { color: blue; }</style></body></html>`;
+
+  assert(extractArticle(html).textContent.includes("Real article content."));
+});
