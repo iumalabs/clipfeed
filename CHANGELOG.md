@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.1](https://github.com/iumalabs/clipfeed/compare/v1.7.0...v1.7.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **deploy:** take instance values from repository variables instead of wrangler.toml ([#201](https://github.com/iumalabs/clipfeed/issues/201)) ([ac8c3b2](https://github.com/iumalabs/clipfeed/commit/ac8c3b278be2ca2b5ca58f6fe9e9840278cf1045))
+* **pipeline:** extract text when a style element contains a comment opener ([#200](https://github.com/iumalabs/clipfeed/issues/200)) ([66be0bd](https://github.com/iumalabs/clipfeed/commit/66be0bd2169b2cf623dd3b3760544b3e3e5c5c08))
+
 ## [1.7.0](https://github.com/iumalabs/clipfeed/compare/v1.6.1...v1.7.0) (2026-12-23)
 
 
