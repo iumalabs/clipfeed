@@ -224,6 +224,10 @@ export function App() {
   const [articleFacets, setArticleFacets] = useState<ArticleFacets | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  // Identifies the current feed load. Every filter or mode change starts a new
+  // one, so a "show more" or poll response that began under an earlier load
+  // can be recognized and dropped instead of landing in the wrong list.
+  const feedLoadRef = useRef(0);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   // Task 54: mobile-only bottom sheet replacing the stacked sidebar; the
@@ -355,6 +359,7 @@ export function App() {
   // folding into the loop below.
   useEffect(() => {
     let cancelled = false;
+    feedLoadRef.current += 1;
     setExpandedId(null);
     setInitialLoadDone(false);
 
@@ -584,6 +589,7 @@ export function App() {
 
     async function tick() {
       const params = feedPollParamsRef.current;
+      const feedLoad = feedLoadRef.current;
       // Semantic search has no pagination/pending concept in the same sense
       // (see fetchSemanticSearch) — skip fetching while in that mode; the
       // timer keeps running so it resumes correctly on leaving it.
@@ -597,7 +603,7 @@ export function App() {
             q: params.query || undefined,
             archived: params.archivedView,
           });
-          if (!cancelled) {
+          if (!cancelled && feedLoad === feedLoadRef.current) {
             setArticles((current) => applyFeedPollSnapshot(current, res.items));
           }
         } catch {
@@ -751,7 +757,10 @@ export function App() {
   };
 
   const handleShowMore = async () => {
-    if (!nextCursor || loadingMore) return;
+    // Until the initial load settles, `nextCursor` belongs to the previous list
+    // or to a page that load is about to fetch itself.
+    if (!nextCursor || loadingMore || !initialLoadDone) return;
+    const feedLoad = feedLoadRef.current;
     setLoadingMore(true);
     try {
       const res = await fetchArticleList(isOwner, {
@@ -762,10 +771,11 @@ export function App() {
         q: query || undefined,
         archived: archivedView,
       });
+      if (feedLoad !== feedLoadRef.current) return;
       setArticles((current) => [...current, ...res.items]);
       setNextCursor(res.next_cursor);
     } catch (err) {
-      showError(err);
+      if (feedLoad === feedLoadRef.current) showError(err);
     } finally {
       setLoadingMore(false);
     }
