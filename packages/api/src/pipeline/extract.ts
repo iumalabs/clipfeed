@@ -112,6 +112,45 @@ function capBytes(input: string, maxBytes: number): string {
   return new TextDecoder("utf-8", { fatal: false }).decode(bytes.subarray(0, maxBytes));
 }
 
+const BODY_BLOCK_SELECTOR =
+  ".post-content, .entry-content, .article-content, .article-body, [itemprop='articleBody']";
+
+// Some sites split one article body into several blocks around an ad
+// (arstechnica.com). Readability needs at least three similar candidates to
+// climb to their common ancestor, so with two blocks it keeps only the
+// higher-scoring one. Moving the later blocks into the first avoids that. A
+// heading between blocks means separate posts, which must stay apart.
+function joinSplitBody(document: Document): void {
+  const blocks: Element[] = [];
+  let headingSinceLastBlock = false;
+  for (const el of Array.from(document.querySelectorAll(`h1, h2, h3, ${BODY_BLOCK_SELECTOR}`))) {
+    const last = blocks.at(-1);
+    if (last?.contains(el)) continue;
+    if (!el.matches(BODY_BLOCK_SELECTOR)) {
+      headingSinceLastBlock = true;
+      continue;
+    }
+    if (last && (headingSinceLastBlock || el.className !== last.className)) return;
+    blocks.push(el);
+    headingSinceLastBlock = false;
+  }
+  const [first, ...rest] = blocks;
+  for (const block of rest) {
+    first.append(...Array.from(block.childNodes));
+    block.remove();
+  }
+}
+
+// WordPress-style layouts name the content column "primary" and the sidebar
+// "secondary". On a short post the sidebar or a banner can outscore the post
+// itself (simonwillison.net), so only the content column is kept.
+function keepContentColumn(document: Document): void {
+  const primary = document.querySelector("#primary");
+  if (primary?.querySelector("p") && document.querySelector("#secondary")) {
+    document.body.replaceChildren(primary);
+  }
+}
+
 // Parses raw HTML server-side and returns plain text only — the caller must
 // never forward the original HTML to a client.
 export function extractArticle(html: string, fallbackTitle?: string): ExtractedArticle {
@@ -132,6 +171,9 @@ export function extractArticle(html: string, fallbackTitle?: string): ExtractedA
   // any read that needs the page's original <head>/<time> markup has to
   // happen first.
   const publishedAt = extractPublishedDate(document);
+
+  keepContentColumn(document as unknown as Document);
+  joinSplitBody(document as unknown as Document);
 
   let title: string | null = null;
   let byline: string | null = null;

@@ -1,4 +1,4 @@
-import { assert, assertEquals } from "@std/assert";
+import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import { extractArticle } from "./extract.ts";
 
 Deno.test("extractArticle: strips comments, style, and svg blocks from extracted text", () => {
@@ -135,4 +135,54 @@ Deno.test("extractArticle: a <style> inside a comment does not swallow the artic
   }</p></article><style>.b { color: blue; }</style></body></html>`;
 
   assert(extractArticle(html).textContent.includes("Real article content."));
+});
+
+const longParagraph = (topic: string) =>
+  `<p>${`${topic} is described here in a full sentence, with commas, and detail. `.repeat(6)}</p>`;
+
+Deno.test("extractArticle: keeps every part of a body split around an ad (arstechnica.com)", () => {
+  const part = (body: string) =>
+    `<div class="grid"><div class="col"><div class="post-content">${body}</div></div><div class="rail"></div></div>`;
+  const html = `<html><body><div class="app"><main>
+    <article><header><h1>Split story</h1></header>${part(longParagraph("The opening"))}</article>
+    <div class="ad-wrapper"><div class="ad"></div></div>
+    <div class="more"><div class="page">
+      ${part(longParagraph("The middle") + longParagraph("The ending").repeat(3))}
+    </div></div>
+    </main></div></body></html>`;
+
+  const { textContent } = extractArticle(html);
+
+  const positions = ["The opening", "The middle", "The ending"].map((s) => textContent.indexOf(s));
+  assert(positions.every((p) => p >= 0), `missing part: ${positions}`);
+  assertEquals(positions, [...positions].sort((a, b) => a - b));
+});
+
+Deno.test("extractArticle: does not join bodies of separate posts that have their own headings", () => {
+  const post = (title: string, body: string) =>
+    `<section><header><h2>${title}</h2></header><div class="wrap"><div class="post-content">${body}</div></div></section>`;
+  const html = `<html><body><main>
+    ${post("First", longParagraph("The first post"))}
+    ${post("Second", longParagraph("The second post").repeat(4))}
+    </main></body></html>`;
+
+  assertEquals(extractArticle(html).textContent.includes("The first post"), false);
+});
+
+Deno.test("extractArticle: prefers a short post over a longer sidebar (simonwillison.net)", () => {
+  const html = `<html><body><div id="wrapper">
+    <div class="banner">Sponsored by: Example, build faster with our checklist, today.</div>
+    <div id="primary"><div class="entry"><p>Two new plugins today:</p>
+      <ul><li><a href="/a">plugin-a</a> imports data from a URL into a table</li>
+      <li><a href="/b">plugin-b</a> searches open data portals</li></ul>
+      <p>You can try them out in your browser.</p></div></div>
+    <div id="secondary"><div class="metabox"><p>This is a link post, posted today, in a series.</p>
+      <section><h3>Monthly briefing</h3>${longParagraph("Sponsorship")}</section></div></div>
+    </div></body></html>`;
+
+  const { textContent } = extractArticle(html);
+
+  assertStringIncludes(textContent, "searches open data portals");
+  assertEquals(textContent.includes("Sponsorship"), false);
+  assertEquals(textContent.includes("Sponsored by"), false);
 });
