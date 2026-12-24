@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { normalizeTags } from "./tags.ts";
+import { dropMalformedModelTags, normalizeTags } from "./tags.ts";
 
 Deno.test("normalizeTags: lowercases and trims plain tags", () => {
   assertEquals(normalizeTags(["  AI  ", "Security"]), ["ai", "security"]);
@@ -85,4 +85,27 @@ Deno.test("normalizeTags: idempotent — normalizing an already-normalized list 
 
 Deno.test("normalizeTags: proper nouns pass through unchanged (just lowercased)", () => {
   assertEquals(normalizeTags(["Google", "Cloudflare"]), ["google", "cloudflare"]);
+});
+
+// --- dropMalformedModelTags ---
+
+const SCHEMA_FIELDS = ["title_ru", "tags", "lang_original"];
+
+Deno.test("dropMalformedModelTags: drops mixed-script tags and schema field names", () => {
+  assertEquals(
+    dropMalformedModelTags(
+      ["marvel", "comics м", "lang_original м", "lang_original", " Title_RU "],
+      SCHEMA_FIELDS,
+    ),
+    ["marvel"],
+  );
+});
+
+Deno.test("dropMalformedModelTags: keeps valid tags with punctuation, digits or one script", () => {
+  const valid = ["io_uring", "cities: skylines", "c++", "h.264", "at&t", "pokémon", "ракета"];
+  assertEquals(dropMalformedModelTags(valid, SCHEMA_FIELDS), valid);
+});
+
+Deno.test("normalizeTags: keeps a mixed-script tag, which a person may have typed", () => {
+  assertEquals(normalizeTags(["3D печать"]), ["3d печать"]);
 });

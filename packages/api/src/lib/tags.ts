@@ -53,3 +53,17 @@ export function normalizeTags(tags: string[]): string[] {
 
   return result;
 }
+
+// Drops tags that a summary model garbled: a schema field name returned as a
+// tag ("lang_original"), or Latin and Cyrillic letters in one tag ("comics м").
+// Only for model output. A tag typed by a person may mix scripts on purpose,
+// so normalizeTags, which also handles those, does not do this.
+export function dropMalformedModelTags(
+  tags: string[],
+  schemaFields: readonly string[],
+): string[] {
+  return tags.filter((tag) => {
+    if (/\p{Script=Latin}/u.test(tag) && /\p{Script=Cyrillic}/u.test(tag)) return false;
+    return !schemaFields.includes(tag.trim().toLowerCase());
+  });
+}

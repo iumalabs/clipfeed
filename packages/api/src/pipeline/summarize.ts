@@ -1,5 +1,6 @@
 import "../env.d.ts";
 import type { SummaryJson } from "@clipfeed/shared/types";
+import { dropMalformedModelTags } from "../lib/tags.ts";
 import { normalizeAiChatResponse } from "./ai-response.ts";
 
 // Application deadline for one non-judge inference request.
@@ -989,7 +990,17 @@ export function validateSummary(
       bulletsRuRepair.bullets.length,
     );
   }
-  const repairedSummary: SummaryJson = { ...summary, bullets_ru: bulletsRuRepair.bullets };
+  // Bad tags are dropped, not reported as violations: a retry costs a whole
+  // new draft. The count check below still rejects a draft with none left.
+  const tags = dropMalformedModelTags(summary.tags, ALL_RU_FIELDS);
+  if (logDiagnostics && tags.length < summary.tags.length) {
+    console.log(JSON.stringify({
+      event: "summary_tags_dropped",
+      dropped: summary.tags.length - tags.length,
+      remaining: tags.length,
+    }));
+  }
+  const repairedSummary: SummaryJson = { ...summary, bullets_ru: bulletsRuRepair.bullets, tags };
 
   const violations: string[] = [];
 
