@@ -29,7 +29,7 @@ Deno.test("SOURCES: loaded from sources.json, matches the documented eleven entr
     "simonwillison",
     "cloudflare",
     "mittr",
-    "cnxsoftware",
+    "techspot",
     "phoronix",
     "linuxiac",
     "servethehome",

@@ -41,7 +41,7 @@ The Hacker News (`thehackernews`) is also polled separately for the Telegram
 Fork-editable, not a `[vars]` setting — it's a small JSON array committed to the repo, since a list
 of feed URLs isn't really a secret or a per-deployment credential. Eleven sources ship by default:
 general tech (Hacker News, Ars Technica, The Verge, MIT Technology Review), AI/dev-focused (Simon
-Willison, Cloudflare's blog), hardware/Linux (CNX Software, Phoronix, Linuxiac, ServeTheHome), and
+Willison, Cloudflare's blog), hardware/Linux (TechSpot, Phoronix, Linuxiac, ServeTheHome), and
 security (The Hacker News, `thehackernews.com` — a distinct site and source `id` from the
 pre-existing `"hn"`, which is Hacker News / `news.ycombinator.com`) — chosen for being established,
 reputable outlets, not aggregators or SEO farms:
@@ -50,7 +50,7 @@ reputable outlets, not aggregators or SEO farms:
 [
   { "id": "hn", "type": "hackernews" },
   { "id": "arstechnica", "type": "rss", "url": "https://feeds.arstechnica.com/arstechnica/index" },
-  { "id": "cnxsoftware", "type": "rss", "url": "https://www.cnx-software.com/feed/" },
+  { "id": "techspot", "type": "rss", "url": "https://www.techspot.com/backend.xml" },
   { "id": "phoronix", "type": "rss", "url": "https://www.phoronix.com/rss.php" }
 ]
 ```
