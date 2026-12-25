@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.8.1](https://github.com/iumalabs/clipfeed/compare/v1.8.0...v1.8.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **extract:** drop the recent articles list from short posts ([#222](https://github.com/iumalabs/clipfeed/issues/222)) ([89ef66f](https://github.com/iumalabs/clipfeed/commit/89ef66fe3ac31c770b83a04d1a0200c36ca1bc45))
+* **extract:** read all pages of multi-page articles ([#228](https://github.com/iumalabs/clipfeed/issues/228)) ([ae1d453](https://github.com/iumalabs/clipfeed/commit/ae1d4531b8e335f9874b4ce246a06bd4fbc6dd0b))
+* **scripts:** read all pages of multi-page articles in the repair tool ([#232](https://github.com/iumalabs/clipfeed/issues/232)) ([c02c8ed](https://github.com/iumalabs/clipfeed/commit/c02c8edc8739327cfb9c4da432a169631551dc4d))
+* **summarize:** drop malformed tags from model summaries ([#219](https://github.com/iumalabs/clipfeed/issues/219)) ([b7f6087](https://github.com/iumalabs/clipfeed/commit/b7f6087cca249d770abc812a9b6c8a218d90d0d6))
+
 ## [1.8.0](https://github.com/iumalabs/clipfeed/compare/v1.7.1...v1.8.0) (2026-12-24)
 
 
