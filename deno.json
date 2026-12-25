@@ -22,7 +22,7 @@
     "hooks:install": "git config core.hooksPath scripts/git-hooks"
   },
   "imports": {
-    "hono": "npm:hono@^5.0.0",
+    "hono": "npm:hono@^5.0.3",
     "esbuild": "npm:esbuild@^0.28.2",
     "linkedom": "npm:linkedom@^0.18.15",
     "@mozilla/readability": "npm:@mozilla/readability@^0.6.0",
