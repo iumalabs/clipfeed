@@ -2,6 +2,7 @@ import "../env.d.ts";
 import type { FaithfulnessJson, FaithfulnessVerdict, SummaryJson } from "@clipfeed/shared/types";
 import { safeFetchText } from "./ssrf.ts";
 import { extractArticle } from "./extract.ts";
+import { appendFollowingPages } from "./multi-page.ts";
 import { classifyArticleContent } from "./article-classifier.ts";
 import { type BuyingGuideSignals, detectBuyingGuideSignals } from "./buying-guide-signals.ts";
 import {
@@ -482,11 +483,14 @@ export async function runArticlePipeline(env: Env, input: PipelineInput): Promis
 
     stage = "extract";
     const extractStart = performance.now();
-    const extracted = extractArticle(html, input.requestTitle);
+    const firstPage = extractArticle(html, input.requestTitle);
+    const { textContent, pages } = await appendFollowingPages(firstPage, input.url);
+    const extracted = { ...firstPage, textContent };
     const title = extracted.title ?? input.requestTitle ?? input.url;
     logStage(input.id, stage, extractStart, {
       html_bytes: htmlBytes,
       text_chars: extracted.textContent.length,
+      pages,
     });
 
     const minExtractedChars = parseMinExtractedChars(env.MIN_EXTRACTED_CHARS);

@@ -1539,3 +1539,43 @@ Deno.test("runResummarization: re-summarizing an already-published article is id
     stub.restore();
   }
 });
+
+Deno.test("runArticlePipeline: stores the text of all pages of a multi-page article", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const url = String(input);
+    if (url === "https://example.com/review/") {
+      return Promise.resolve(
+        new Response(
+          ARTICLE_HTML.replace("<head>", `<head><link rel="next" href="${url}2/">`),
+        ),
+      );
+    }
+    if (url === "https://example.com/review/2/") {
+      return Promise.resolve(
+        new Response(ARTICLE_HTML.replace("Hello world", "Benchmark results from page two")),
+      );
+    }
+    return Promise.resolve(anthropicSuccessResponse());
+  }) as typeof fetch;
+  try {
+    const db = new ControllableD1();
+    await runArticlePipeline(makePipelineEnv({ DB: db as unknown as D1Database }), {
+      id: "multi-page",
+      url: "https://example.com/review/",
+      requestTags: [],
+      addedVia: "agent",
+      source: "example.com",
+      addedAt: "2026-12-25T00:00:00.000Z",
+      alreadyEnforced: false,
+    });
+
+    const row = db.rows.get("multi-page");
+    assertEquals(row?.status, "ready");
+    const text = String(row?.full_text);
+    assert(text.includes("Hello world"));
+    assert(text.includes("Benchmark results from page two"));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
