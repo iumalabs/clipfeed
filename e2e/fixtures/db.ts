@@ -4,7 +4,7 @@
 // regression test, never to exercise the real pipeline (which would need a
 // real Workers AI call — see scripts/e2e/seed-sql.ts's doc comment for why
 // every fixture is inserted directly instead).
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 
 const PERSIST_DIR = process.env.E2E_PERSIST_DIR ?? ".wrangler-e2e";
 // scripts/e2e/run.ts always resolves --persist-to relative to the REPO ROOT
@@ -17,20 +17,47 @@ const PERSIST_DIR = process.env.E2E_PERSIST_DIR ?? ".wrangler-e2e";
 // pointed at the exact same on-disk database regardless of npm's cwd.
 const REPO_ROOT = new URL("../..", import.meta.url).pathname;
 
+// The dev server uses the same database file, so a write from this separate
+// process can find it locked. Nothing is written in that case, which makes a
+// retry safe. Any other error fails at once.
+const MAX_ATTEMPTS = 4;
+const RETRY_DELAY_MS = 500;
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 export function runSql(sql: string): void {
-  execFileSync(
-    "deno",
-    [
-      "run",
-      "-A",
-      "npm:wrangler",
-      "d1",
-      "execute",
-      "clipfeed",
-      "--local",
-      `--persist-to=${PERSIST_DIR}`,
-      `--command=${sql}`,
-    ],
-    { stdio: "inherit", cwd: REPO_ROOT },
-  );
+  for (let attempt = 1;; attempt++) {
+    const result = spawnSync(
+      "deno",
+      [
+        "run",
+        "-A",
+        "npm:wrangler",
+        "d1",
+        "execute",
+        "clipfeed",
+        "--local",
+        `--persist-to=${PERSIST_DIR}`,
+        `--command=${sql}`,
+      ],
+      { encoding: "utf8", cwd: REPO_ROOT },
+    );
+    if (result.error) throw result.error;
+    process.stdout.write(result.stdout);
+    process.stderr.write(result.stderr);
+    if (result.status === 0) return;
+
+    const locked = `${result.stdout}${result.stderr}`.includes("SQLITE_BUSY");
+    if (!locked || attempt === MAX_ATTEMPTS) {
+      throw new Error(
+        `wrangler d1 execute failed with exit code ${result.status}`,
+      );
+    }
+    console.warn(
+      `Local database is locked, retrying (attempt ${attempt} of ${MAX_ATTEMPTS})`,
+    );
+    sleepSync(RETRY_DELAY_MS);
+  }
 }
