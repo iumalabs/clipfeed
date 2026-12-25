@@ -3,6 +3,7 @@
 import { parseArgs } from "node:util";
 import { classifyArticleContent } from "../packages/api/src/pipeline/article-classifier.ts";
 import { extractArticle } from "../packages/api/src/pipeline/extract.ts";
+import { appendFollowingPages } from "../packages/api/src/pipeline/multi-page.ts";
 import { MAIN_QUEUE_NAME } from "../packages/api/src/pipeline/queue.ts";
 import { honorCrawlDelay, robotsAllowsUrl } from "../packages/api/src/pipeline/robots.ts";
 import { safeFetchText } from "../packages/api/src/pipeline/ssrf.ts";
@@ -142,9 +143,14 @@ async function planSource(source: string): Promise<PlanItem[]> {
         skip("robots.txt");
         continue;
       }
-      await honorCrawlDelay(robots.crawlDelaySeconds);
-      await new Promise((resolve) => setTimeout(resolve, REQUEST_GAP_MS));
-      const extracted = extractArticle(await safeFetchText(url));
+      const fetchPage = async (pageUrl: string) => {
+        await honorCrawlDelay(robots.crawlDelaySeconds);
+        await new Promise((resolve) => setTimeout(resolve, REQUEST_GAP_MS));
+        return await safeFetchText(pageUrl);
+      };
+      const firstPage = extractArticle(await fetchPage(url));
+      const { textContent } = await appendFollowingPages(firstPage, url, fetchPage);
+      const extracted = { ...firstPage, textContent };
       const freshText = extracted.textContent;
       const { damage, missing, foreign } = compareTexts(storedText, freshText);
       if (!damage) continue;

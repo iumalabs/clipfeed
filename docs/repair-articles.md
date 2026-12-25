@@ -13,8 +13,9 @@ normal `resummarize` job for them. It is a manual maintenance tool; nothing runs
 
 ## Steps
 
-1. **Plan.** Fetches every published article of the given sources, one request per second per
-   source, and compares it with the stored text. It respects `robots.txt` and changes nothing.
+1. **Plan.** Fetches every published article of the given sources with all its pages, one request
+   per second per source, and compares it with the stored text. It respects `robots.txt` and changes
+   nothing.
 
    ```bash
    deno task repair:articles plan --source arstechnica.com --source simonwillison.net
