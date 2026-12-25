@@ -1,6 +1,7 @@
 import "../env.d.ts";
 import type { FaithfulnessJson, FaithfulnessVerdict, SummaryJson } from "@clipfeed/shared/types";
-import { safeFetchText } from "./ssrf.ts";
+import { type FetchedPage, safeFetchPage } from "./ssrf.ts";
+import { extractPdf, pdfFileUrl } from "./pdf.ts";
 import { extractArticle } from "./extract.ts";
 import { appendFollowingPages } from "./multi-page.ts";
 import { classifyArticleContent } from "./article-classifier.ts";
@@ -477,18 +478,23 @@ export async function runArticlePipeline(env: Env, input: PipelineInput): Promis
   let stage = "fetch";
   try {
     const fetchStart = performance.now();
-    const html = input.html ?? await safeFetchText(input.url);
-    const htmlBytes = byteLength(html);
-    logStage(input.id, stage, fetchStart, { html_bytes: htmlBytes });
+    const page: FetchedPage = typeof input.html === "string"
+      ? { kind: "html", html: input.html }
+      : await safeFetchPage(pdfFileUrl(input.url));
+    const html = page.kind === "html" ? page.html : "";
+    const pageBytes = page.kind === "html" ? byteLength(html) : page.bytes.byteLength;
+    logStage(input.id, stage, fetchStart, { kind: page.kind, html_bytes: pageBytes });
 
     stage = "extract";
     const extractStart = performance.now();
-    const firstPage = extractArticle(html, input.requestTitle);
+    const firstPage = page.kind === "html"
+      ? extractArticle(html, input.requestTitle)
+      : await extractPdf(env.AI as Ai & MarkdownConverter, page.bytes, input.requestTitle);
     const { textContent, pages } = await appendFollowingPages(firstPage, input.url);
     const extracted = { ...firstPage, textContent };
     const title = extracted.title ?? input.requestTitle ?? input.url;
     logStage(input.id, stage, extractStart, {
-      html_bytes: htmlBytes,
+      html_bytes: pageBytes,
       text_chars: extracted.textContent.length,
       pages,
     });
@@ -597,7 +603,7 @@ export async function runArticlePipeline(env: Env, input: PipelineInput): Promis
       source: input.source,
       addedAt: input.addedAt,
     });
-    await runImageStage(env, input.id, html, input.url);
+    if (page.kind === "html") await runImageStage(env, input.id, html, input.url);
     await runImmediatePublishStage(env, input.id, input.addedVia);
   } catch (err) {
     const reason = await markPipelineFailure(env, input.id, stage, err);

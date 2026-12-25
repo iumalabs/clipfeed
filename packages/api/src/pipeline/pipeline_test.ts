@@ -1579,3 +1579,56 @@ Deno.test("runArticlePipeline: stores the text of all pages of a multi-page arti
     globalThis.fetch = originalFetch;
   }
 });
+
+async function runPdfPipeline(id: string, convertedText: string) {
+  const originalFetch = globalThis.fetch;
+  let modelCalls = 0;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    if (input.toString().startsWith("https://gateway.example.test/")) {
+      modelCalls += 1;
+      return Promise.resolve(anthropicSuccessResponse());
+    }
+    return Promise.resolve(
+      new Response("%PDF-1.7", { headers: { "content-type": "application/pdf" } }),
+    );
+  }) as typeof fetch;
+  try {
+    const db = new ControllableD1();
+    const toMarkdown = () => Promise.resolve({ format: "markdown", data: convertedText });
+    await runArticlePipeline(
+      makePipelineEnv({
+        DB: db as unknown as D1Database,
+        AI: { ...fakeGatewayAi, toMarkdown } as unknown as Ai,
+        FAITHFULNESS_CHECK: "false",
+      }),
+      {
+        id,
+        url: "https://example.com/report.pdf",
+        requestTitle: "Report [pdf]",
+        requestTags: [],
+        addedVia: "agent",
+        alreadyEnforced: false,
+        source: "example.com",
+        addedAt: "2026-01-01T00:00:00.000Z",
+      },
+    );
+    return { row: db.rows.get(id), modelCalls };
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+Deno.test("runArticlePipeline: summarizes the text of a PDF", async () => {
+  const text = "The board found that the runway was wet. ".repeat(12).trim();
+  const { row } = await runPdfPipeline("pdf", `# document.pdf\n## Contents\n### Page 1\n${text}`);
+  assertEquals(row?.status, "ready");
+  assertEquals(row?.full_text, text);
+});
+
+Deno.test("runArticlePipeline: a scanned PDF fails without reaching the model", async () => {
+  const pages = Array.from({ length: 40 }, (_, i) => `### Page ${i + 1}\n\n\n`).join("\n");
+  const { row, modelCalls } = await runPdfPipeline("scan", `# document.pdf\n## Contents\n${pages}`);
+  assertEquals(row?.status, "failed");
+  assertEquals(row?.error, "extraction: insufficient text (0 chars)");
+  assertEquals(modelCalls, 0);
+});

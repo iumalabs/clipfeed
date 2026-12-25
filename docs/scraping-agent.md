@@ -93,6 +93,12 @@ and the usual 30,000-character limit. Any other `rel="next"` target, such as the
 ignored. If a later page fails to load, the text collected so far is used and `article_page_failed`
 is logged.
 
+**PDFs.** A link to a PDF is recognized by its content, and `pdf.ts` reads the text with Workers AI
+[Markdown Conversion](https://developers.cloudflare.com/workers-ai/features/markdown-conversion/)
+(free of charge for PDFs, files up to 15 MB). GitHub `/blob/` links to a PDF load the file from
+`raw.githubusercontent.com`. A scan without a text layer and any other binary file fail as
+`insufficient text`, so the model never gets binary data.
+
 The `'extraction: insufficient text'` floor itself is `MIN_EXTRACTED_CHARS` ([vars] in
 `wrangler.toml`, default `300`, valid range `100`–`2000`) — below this many characters of extracted
 `textContent`, `runArticlePipeline` refuses to summarize at all rather than send a near-empty page

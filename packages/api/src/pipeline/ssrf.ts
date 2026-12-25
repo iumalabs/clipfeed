@@ -170,18 +170,24 @@ export async function safeFetchText(targetUrl: string): Promise<string> {
   return await readCapped(response, MAX_BYTES);
 }
 
-async function readCappedBytes(response: Response, maxBytes: number): Promise<Uint8Array> {
+// `maxBytes` may depend on the first chunk, for a cap that depends on the format.
+async function readCappedBytes(
+  response: Response,
+  maxBytes: number | ((firstChunk: Uint8Array) => number),
+): Promise<Uint8Array> {
   const body = response.body;
   if (!body) return new Uint8Array(0);
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let limit = typeof maxBytes === "number" ? maxBytes : 0;
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
+      if (total === 0 && typeof maxBytes === "function") limit = maxBytes(value);
       total += value.byteLength;
-      if (total > maxBytes) {
+      if (total > limit) {
         throw new SsrfError("response exceeded size cap");
       }
       chunks.push(value);
@@ -196,6 +202,37 @@ async function readCappedBytes(response: Response, maxBytes: number): Promise<Ui
     offset += chunk.byteLength;
   }
   return combined;
+}
+
+// Reports and papers with figures are often over MAX_BYTES. Only a few are read
+// at the same time, so this stays well inside the Worker's memory limit.
+const PDF_MAX_BYTES = 15 * 1024 * 1024;
+const PDF_SIGNATURE = "%PDF-";
+// A text page has no NUL byte near its start; images, archives and media do.
+const BINARY_SNIFF_BYTES = 1024;
+
+export type FetchedPage = { kind: "html"; html: string } | { kind: "pdf"; bytes: Uint8Array };
+
+function hasPdfSignature(bytes: Uint8Array): boolean {
+  return new TextDecoder().decode(bytes.subarray(0, PDF_SIGNATURE.length)) === PDF_SIGNATURE;
+}
+
+// Fetches an article page that may turn out to be a PDF. The format is taken
+// from the content, because servers also send PDFs as application/octet-stream.
+// Other binary content is rejected: decoded as text it is garbage, and a model
+// given garbage writes a summary from the title alone. The error text matches
+// classify-failure.ts's "insufficient text" rule, so it is not retried.
+export async function safeFetchPage(targetUrl: string): Promise<FetchedPage> {
+  const response = await fetchGuardedResponse(targetUrl, TIMEOUT_MS);
+  const bytes = await readCappedBytes(
+    response,
+    (firstChunk) => hasPdfSignature(firstChunk) ? PDF_MAX_BYTES : MAX_BYTES,
+  );
+  if (hasPdfSignature(bytes)) return { kind: "pdf", bytes };
+  if (bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0)) {
+    throw new SsrfError("extraction: insufficient text (binary content)");
+  }
+  return { kind: "html", html: new TextDecoder().decode(bytes) };
 }
 
 // Task 35 Part C: SSRF-safe binary fetch for article preview images (see
