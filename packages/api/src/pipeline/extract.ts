@@ -151,6 +151,14 @@ function keepContentColumn(document: Document): void {
   }
 }
 
+// Lists of links to other posts can sit inside the content column. On a short
+// post Readability keeps them as article text (simonwillison.net).
+function removeOtherPostLists(document: Document): void {
+  for (const list of Array.from(document.querySelectorAll(".recent-articles"))) {
+    list.remove();
+  }
+}
+
 // Parses raw HTML server-side and returns plain text only — the caller must
 // never forward the original HTML to a client.
 export function extractArticle(html: string, fallbackTitle?: string): ExtractedArticle {
@@ -173,6 +181,7 @@ export function extractArticle(html: string, fallbackTitle?: string): ExtractedA
   const publishedAt = extractPublishedDate(document);
 
   keepContentColumn(document as unknown as Document);
+  removeOtherPostLists(document as unknown as Document);
   joinSplitBody(document as unknown as Document);
 
   let title: string | null = null;

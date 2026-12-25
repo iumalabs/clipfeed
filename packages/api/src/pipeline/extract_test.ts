@@ -186,3 +186,21 @@ Deno.test("extractArticle: prefers a short post over a longer sidebar (simonwill
   assertEquals(textContent.includes("Sponsorship"), false);
   assertEquals(textContent.includes("Sponsored by"), false);
 });
+
+Deno.test("extractArticle: drops the list of other posts from a short post (simonwillison.net)", () => {
+  const html = `<html><head><title>Release</title></head><body><div id="wrapper">
+    <div id="primary"><div class="entry"><div class="beat-note"><blockquote><ul>
+      <li>Added two models to the plugin</li></ul></blockquote></div></div>
+      <div class="recent-articles"><h2>Recent articles</h2><ul>
+        <li><a href="/a/">An unrelated post about video creation</a> - 13th December 2026</li>
+        <li><a href="/b/">An unrelated post about live transcription</a> - 7th December 2026</li>
+      </ul></div></div>
+    <div id="secondary"><p>Sidebar</p></div>
+    </div></body></html>`;
+
+  const { textContent } = extractArticle(html);
+
+  assertStringIncludes(textContent, "Added two models to the plugin");
+  assertEquals(textContent.includes("unrelated post"), false);
+  assertEquals(textContent.includes("Recent articles"), false);
+});
