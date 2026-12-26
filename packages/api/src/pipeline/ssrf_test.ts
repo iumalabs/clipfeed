@@ -1,5 +1,12 @@
 import { assertEquals, assertRejects, assertThrows } from "@std/assert";
-import { assertSafeUrl, safeFetchImageBytes, safeFetchText, SsrfError } from "./ssrf.ts";
+import {
+  assertSafeUrl,
+  safeFetchImageBytes,
+  safeFetchPage,
+  safeFetchText,
+  SsrfError,
+} from "./ssrf.ts";
+import { classifyFailure } from "../../../shared/src/classify-failure.ts";
 
 Deno.test("assertSafeUrl: allows public https URL", () => {
   assertSafeUrl(new URL("https://example.com/article"));
@@ -181,4 +188,54 @@ Deno.test("safeFetchImageBytes: rejects a body over its own 5MB cap", async () =
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+// --- safeFetchPage: HTML, PDF, or neither ---
+
+async function fetchPageOf(body: Uint8Array<ArrayBuffer>, contentType: string) {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (() =>
+    Promise.resolve(
+      new Response(body, { status: 200, headers: { "content-type": contentType } }),
+    )) as typeof fetch;
+  try {
+    return await safeFetchPage("https://example.com/page");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+function pdfOfSize(size: number): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(size);
+  bytes.set(new TextEncoder().encode("%PDF-1.7"));
+  return bytes;
+}
+
+Deno.test("safeFetchPage: returns an HTML page as text", async () => {
+  const page = await fetchPageOf(new TextEncoder().encode("<p>Привет</p>"), "text/html");
+  assertEquals(page, { kind: "html", html: "<p>Привет</p>" });
+});
+
+Deno.test("safeFetchPage: recognizes a PDF by content and allows it over 5MB", async () => {
+  const page = await fetchPageOf(pdfOfSize(6 * 1024 * 1024), "application/octet-stream");
+  assertEquals(page.kind, "pdf");
+});
+
+Deno.test("safeFetchPage: caps a PDF at 15MB and anything else at 5MB", async () => {
+  await assertRejects(
+    () => fetchPageOf(pdfOfSize(15 * 1024 * 1024 + 1), "application/pdf"),
+    SsrfError,
+    "size cap",
+  );
+  await assertRejects(
+    () => fetchPageOf(new Uint8Array(5 * 1024 * 1024 + 1).fill(65), "application/pdf"),
+    SsrfError,
+    "size cap",
+  );
+});
+
+Deno.test("safeFetchPage: rejects other binary content as a permanent failure", async () => {
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+  const err = await assertRejects(() => fetchPageOf(png, "image/png"), SsrfError);
+  assertEquals(classifyFailure(`internal: fetch: ${err.message}`).class, "permanent");
 });

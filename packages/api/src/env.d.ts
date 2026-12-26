@@ -59,6 +59,14 @@ declare global {
     ): Promise<unknown>;
   }
 
+  // The AI binding's Markdown Conversion method. Separate from Ai, so that the
+  // many test doubles that only run models don't have to implement it.
+  interface MarkdownConverter {
+    toMarkdown(
+      file: { name: string; blob: Blob },
+    ): Promise<{ format: "markdown" | "text"; data: string } | { format: "error"; error: string }>;
+  }
+
   // Minimal ambient Vectorize types — same "extend as we actually use it"
   // convention as the rest of this file (no @cloudflare/workers-types
   // dependency). Metadata values are the JSON-primitive subset Vectorize
