@@ -3,6 +3,7 @@ import { runAgentJob } from "../agent/agent.ts";
 import { hasRunAtHourToday } from "../agent/agent-run-tracker.ts";
 import { runHealingJob } from "../pipeline/healing.ts";
 import { runSecurityFeedJob } from "../agent/security-feed.ts";
+import { isOwnerAlertHour, runOwnerAlertJob } from "./owner-alert.ts";
 import { isSecurityStreamActive, runPublishJob } from "../telegram/telegram-publish.ts";
 
 // [vars] string, not a number — an empty or invalid value disables the
@@ -27,7 +28,8 @@ export function parseHour(raw: string): number | null {
 // (AGENT_HOUR_UTC and, optionally, a second run at AGENT_HOUR_UTC_2) and is
 // idempotency-checked PER HOUR (see agent-run-tracker.ts's hasRunAtHourToday)
 // so the twice-an-hour ticks don't double-run either slot, while still letting
-// the two configured hours each fire once. The security poll runs before the
+// the two configured hours each fire once. The daily problem report to the owner
+// (see owner-alert.ts) runs one hour after the first agent run. The security poll runs before the
 // agent so that a fresh finding goes to the security stream instead of being
 // picked for the general one.
 export async function handleScheduled(
@@ -45,6 +47,10 @@ export async function handleScheduled(
 
   const agentHours = [parseHour(env.AGENT_HOUR_UTC), parseHour(env.AGENT_HOUR_UTC_2 ?? "")]
     .filter((hour): hour is number => hour !== null);
+
+  if (now.getUTCMinutes() < 15 && isOwnerAlertHour(agentHours, currentHour)) {
+    await runOwnerAlertJob(env, agentHours, now);
+  }
 
   if (agentHours.includes(currentHour)) {
     // Run-level idempotency — if the agent already ran at THIS hour today

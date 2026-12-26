@@ -17,6 +17,8 @@ export interface AgentRunRecord {
   startedAt: string; // ISO instant
   picks: number; // articles actually inserted this run (see agent.ts's picksRun)
   trigger: AgentRunTrigger;
+  // Ids of the sources that failed to load. Absent in records from older versions.
+  failedSources?: string[];
 }
 
 // Keeps only the most recent runs — a day with more than this many

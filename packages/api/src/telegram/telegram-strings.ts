@@ -99,3 +99,30 @@ export function agentAlreadyRanWarning(picks: number, timeUtc: string): string {
 export function publishCapReachedText(maxPerDay: number): string {
   return `Дневной лимит публикаций достигнут (${maxPerDay}).`;
 }
+
+export type OwnerAlertProblem =
+  | { kind: "missed_run"; hour: number }
+  | { kind: "no_articles" }
+  | { kind: "broken_sources"; sources: string[] }
+  | { kind: "repeated_error"; error: string; count: number }
+  | { kind: "budget_used_up"; limit: number };
+
+function describeProblem(problem: OwnerAlertProblem): string {
+  switch (problem.kind) {
+    case "missed_run":
+      return `Сбор новостей в ${String(problem.hour).padStart(2, "0")}:00 UTC не завершился.`;
+    case "no_articles":
+      return "За сутки сбор новостей не добавил ни одной статьи.";
+    case "broken_sources":
+      return `Источники не загружаются около двух дней: ${problem.sources.join(", ")}.`;
+    case "repeated_error":
+      return `Статей с одинаковой ошибкой за сутки: ${problem.count}. Ошибка: ${problem.error}`;
+    case "budget_used_up":
+      return `Вчера исчерпан дневной лимит пересказов (${problem.limit}). Часть статей могла задержаться.`;
+  }
+}
+
+export function ownerAlertText(problems: OwnerAlertProblem[]): string {
+  const lines = problems.map((problem) => `• ${describeProblem(problem)}`);
+  return truncateToTelegramLimit(["ClipFeed: есть проблемы", "", ...lines].join("\n"));
+}

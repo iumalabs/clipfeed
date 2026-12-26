@@ -293,3 +293,26 @@ Deno.test("handleScheduled: quarter-hour ticks only publish — no agent run or 
     restore();
   }
 });
+
+Deno.test("handleScheduled: checks for problems once a day, an hour after the first agent run", async () => {
+  let messages = 0;
+  const restore = stubFetch((url) => {
+    if (url.includes("/sendMessage")) messages += 1;
+    return Response.json({ ok: true, result: { message_id: 1 } });
+  });
+  try {
+    const env = makeEnv({
+      AGENT_HOUR_UTC: "5",
+      TELEGRAM_BOT_TOKEN: "test-token",
+      TELEGRAM_WEBHOOK_SECRET: "test-secret",
+      TELEGRAM_OWNER_CHAT_ID: "42",
+    });
+    // No run was recorded at 05:00, which is a problem to report.
+    for (const time of ["06:00", "06:15", "06:30", "07:00"]) {
+      await handleScheduled(env, new Date(`2026-01-01T${time}:00Z`).getTime());
+    }
+    assertEquals(messages, 1);
+  } finally {
+    restore();
+  }
+});
