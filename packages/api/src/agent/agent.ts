@@ -28,9 +28,10 @@ async function recordRunCompletion(
   startedAt: string,
   picks: number,
   trigger: AgentRunTrigger,
+  failedSources: string[],
 ): Promise<void> {
   try {
-    await recordAgentRun(env.CACHE, { startedAt, picks, trigger });
+    await recordAgentRun(env.CACHE, { startedAt, picks, trigger, failedSources });
   } catch (err) {
     console.warn(JSON.stringify({ event: "agent_run_record_failed", error: String(err) }));
   }
@@ -53,10 +54,11 @@ export async function runAgentJob(
 
   const sourcesStart = performance.now();
   const { candidates, fetched, failed } = await fetchAllCandidates(sources);
+  const failedSources = failed.map((f) => f.id);
   logAgentStage("sources", {
     duration_ms: Math.round(performance.now() - sourcesStart),
     fetched,
-    failed: failed.map((f) => f.id),
+    failed: failedSources,
   });
 
   const poolStart = performance.now();
@@ -77,7 +79,7 @@ export async function runAgentJob(
 
   if (pool.length === 0) {
     logAgentStage("done", { duration_ms: Math.round(performance.now() - runStart), picks_run: 0 });
-    await recordRunCompletion(env, startedAt, 0, trigger);
+    await recordRunCompletion(env, startedAt, 0, trigger, failedSources);
     return;
   }
 
@@ -133,5 +135,5 @@ export async function runAgentJob(
     main_picks_run: mainPicksRun,
     hn_picks_run: hnPicksRun,
   });
-  await recordRunCompletion(env, startedAt, picksRun, trigger);
+  await recordRunCompletion(env, startedAt, picksRun, trigger, failedSources);
 }

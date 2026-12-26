@@ -601,7 +601,12 @@
         "properties": {
           "startedAt": { "type": "string", "format": "date-time" },
           "picks": { "type": "integer" },
-          "trigger": { "type": "string", "enum": ["scheduled", "manual"] }
+          "trigger": { "type": "string", "enum": ["scheduled", "manual"] },
+          "failedSources": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Ids of the sources that failed to load. Absent in records from older versions."
+          }
         }
       },
       "AutoBlockEntry": {

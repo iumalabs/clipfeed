@@ -281,6 +281,19 @@ deploy runs after Release Please creates a GitHub release from a merged release 
 and `deno task deploy` apply the triggers from `wrangler.toml` automatically. The webhook has a
 separate registration step.
 
+## Problem alerts to the owner
+
+One hour after the first agent run of the day (`AGENT_HOUR_UTC`), the bot checks the last 24 hours
+and writes to `TELEGRAM_OWNER_CHAT_ID`, never to the channel, if something is wrong:
+
+- a scheduled agent run did not complete, or no run saved an article;
+- a source failed to load in each of the last four runs;
+- five or more articles failed with the same error;
+- the daily summary limit was used up the day before.
+
+It sends at most one message a day and nothing when all is well. There is no separate setting: the
+check needs a configured bot and an active agent schedule. See `owner-alert.ts`.
+
 ## Privacy
 
 Drip posts go to `TELEGRAM_CHANNEL_ID` if you've set one, otherwise to your own

@@ -378,6 +378,12 @@ export class FakeD1 implements D1Database {
         .map((r) => ({ id: r.id }));
     }
 
+    if (sql === "SELECT error FROM articles WHERE status = 'failed' AND added_at >= ?") {
+      return this.rows
+        .filter((r) => r.status === "failed" && (r.added_at as string) >= (values[0] as string))
+        .map((r) => ({ error: r.error }));
+    }
+
     if (sql.startsWith("SELECT id, error, fail_class, heal_attempts FROM articles")) {
       const [transientCap, unknownCap, contentCap, maxRows] = values as [
         number,
