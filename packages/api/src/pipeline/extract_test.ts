@@ -204,3 +204,41 @@ Deno.test("extractArticle: drops the list of other posts from a short post (simo
   assertEquals(textContent.includes("unrelated post"), false);
   assertEquals(textContent.includes("Recent articles"), false);
 });
+
+const LONG_PARAGRAPHS = Array.from(
+  { length: 4 },
+  (_, i) => `<p>Paragraph ${i} of the article, long enough for the extractor to keep it.</p>`,
+).join("");
+
+Deno.test("extractArticle: reads a page that omits the optional body tag", () => {
+  for (
+    const html of [
+      `<!DOCTYPE html><html><head><title>Essay</title></head><div>${LONG_PARAGRAPHS}</div></html>`,
+      `<HTML><title>Essay</title>${LONG_PARAGRAPHS}`,
+      LONG_PARAGRAPHS,
+    ]
+  ) assert(extractArticle(html).textContent.includes("Paragraph 3 of the article"));
+});
+
+Deno.test("extractArticle: reads content that React streams in hidden blocks", () => {
+  const html = `<html><body><div>Loading</div>` +
+    `<div hidden id="S:0"><article>${LONG_PARAGRAPHS}</article></div></body></html>`;
+  assert(extractArticle(html).textContent.includes("Paragraph 3 of the article"));
+});
+
+Deno.test("extractArticle: other hidden blocks stay hidden", () => {
+  const html = `<html><body><article>${LONG_PARAGRAPHS}</article>` +
+    `<div hidden id="menu"><p>Secret menu text that nobody sees.</p></div></body></html>`;
+  assertEquals(extractArticle(html).textContent.includes("Secret menu"), false);
+});
+
+Deno.test("extractArticle: reads the first post of a Discourse topic without the replies", () => {
+  const post = (id: number, text: string) =>
+    `<div id="post_${id}" class="topic-body crawler-post"><div class="post">${text}</div></div>`;
+  const html = `<html><body><div id="app"></div><noscript><div id="main-outlet">` +
+    post(1, LONG_PARAGRAPHS) + post(2, "<p>A reply from someone else.</p>") +
+    `</div></noscript></body></html>`;
+  const { textContent } = extractArticle(html);
+  assert(textContent.includes("Paragraph 3 of the article"));
+  assertEquals(textContent.includes("A reply"), false);
+});
