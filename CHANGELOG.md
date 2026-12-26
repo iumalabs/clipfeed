@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.9.0](https://github.com/iumalabs/clipfeed/compare/v1.8.2...v1.9.0) (2026-12-26)
+
+
+### Features
+
+* **telegram:** tell the owner when something breaks ([#240](https://github.com/iumalabs/clipfeed/issues/240)) ([a3004d4](https://github.com/iumalabs/clipfeed/commit/a3004d432b721f0f4e50735875042cc250c6a6fb))
+
+
+### Bug Fixes
+
+* **extract:** read article text that the extractor skipped ([#237](https://github.com/iumalabs/clipfeed/issues/237)) ([b856dcf](https://github.com/iumalabs/clipfeed/commit/b856dcf7a4dae8eb78409e3365c01757cc747e09))
+
 ## [1.8.2](https://github.com/iumalabs/clipfeed/compare/v1.8.1...v1.8.2) (2026-12-26)
 
 
