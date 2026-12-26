@@ -162,10 +162,33 @@ function removeOtherPostLists(document: Document): void {
   }
 }
 
+// The <body> tag is optional in HTML, but without it linkedom leaves the content
+// outside `document.body`, where Readability does not look.
+function ensureBodyTag(html: string): string {
+  if (/<body[\s>]/i.test(html)) return html;
+  const headEnd = html.match(/<\/head\s*>/i);
+  const head = headEnd ? html.slice(0, headEnd.index! + headEnd[0].length) : "";
+  const content = html.slice(head.length).replace(/<!doctype[^>]*>|<\/?html\b[^>]*>/gi, "");
+  return `${head || "<html>"}<body>${content}</body></html>`;
+}
+
+// Some pages send the article in a form that only a script makes visible, and
+// Readability skips it:
+//  - React streaming sends late content in `<div hidden id="S:0">`.
+//  - Discourse forums put the topic for crawlers inside <noscript>. Only the
+//    first post is the article; the rest are replies.
+function revealScriptedContent(document: Document): void {
+  for (const block of Array.from(document.querySelectorAll('div[hidden][id^="S:"]'))) {
+    block.removeAttribute("hidden");
+  }
+  const firstPost = document.querySelector("noscript #main-outlet #post_1 .post");
+  if (firstPost) document.body.replaceChildren(firstPost);
+}
+
 // Parses raw HTML server-side and returns plain text only — the caller must
 // never forward the original HTML to a client.
 export function extractArticle(html: string, fallbackTitle?: string): ExtractedArticle {
-  const safeHtml = capBytes(stripNoise(html), HTML_PARSE_CAP);
+  const safeHtml = capBytes(ensureBodyTag(stripNoise(html)), HTML_PARSE_CAP);
   const { document } = parseHTML(safeHtml);
 
   // Remove executable/non-content scripts structurally, while preserving
@@ -185,6 +208,7 @@ export function extractArticle(html: string, fallbackTitle?: string): ExtractedA
 
   const nextPageHref = document.querySelector("link[rel~='next']")?.getAttribute("href") ?? null;
 
+  revealScriptedContent(document as unknown as Document);
   keepContentColumn(document as unknown as Document);
   removeOtherPostLists(document as unknown as Document);
   joinSplitBody(document as unknown as Document);

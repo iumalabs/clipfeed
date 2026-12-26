@@ -93,6 +93,10 @@ and the usual 30,000-character limit. Any other `rel="next"` target, such as the
 ignored. If a later page fails to load, the text collected so far is used and `article_page_failed`
 is logged.
 
+**Text that only a script reveals.** `extract.ts` also reads content that React streams in
+`<div hidden id="S:…">` blocks and the first post of a Discourse topic, which the forum puts inside
+`<noscript>`. Pages that load their text with a separate request still fail as `insufficient text`.
+
 **PDFs.** A link to a PDF is recognized by its content, and `pdf.ts` reads the text with Workers AI
 [Markdown Conversion](https://developers.cloudflare.com/workers-ai/features/markdown-conversion/)
 (free of charge for PDFs, files up to 15 MB). GitHub `/blob/` links to a PDF load the file from
