@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.2](https://github.com/iumalabs/clipfeed/compare/v1.8.1...v1.8.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **extract:** read the text of PDF articles ([#234](https://github.com/iumalabs/clipfeed/issues/234)) ([15385d7](https://github.com/iumalabs/clipfeed/commit/15385d7a9ca33f343c4e45578fdbefb9c1550fcb))
+
 ## [1.8.1](https://github.com/iumalabs/clipfeed/compare/v1.8.0...v1.8.1) (2026-12-25)
 
 
