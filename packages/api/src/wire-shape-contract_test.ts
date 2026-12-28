@@ -159,6 +159,7 @@ async function seedReadyArticle(env: Env, id: string): Promise<void> {
     added_at: "2026-01-01T00:00:00.000Z",
   });
   await markArticleReady(env.DB, id, {
+    summary_model: "openai/gpt-6-luna",
     full_text: "Full extracted text.",
     title: FULL_SUMMARY_JSON.title_ru,
     author: null,

@@ -1,5 +1,12 @@
 import { assertEquals } from "@std/assert";
-import { dictionaries, isLang, readStoredLang, viaLabel, writeStoredLang } from "./i18n.ts";
+import {
+  dictionaries,
+  isLang,
+  readStoredLang,
+  summaryPrefix,
+  viaLabel,
+  writeStoredLang,
+} from "./i18n.ts";
 
 Deno.test("dictionaries: ru and en have exactly the same set of keys", () => {
   const ruKeys = Object.keys(dictionaries.ru).sort();
@@ -66,4 +73,16 @@ Deno.test("viaLabel: maps each added_via value per language", () => {
   assertEquals(viaLabel(dictionaries.en, "extension"), "via extension");
   assertEquals(viaLabel(dictionaries.en, "agent"), "by the agent");
   assertEquals(viaLabel(dictionaries.en, "telegram"), "via telegram");
+});
+
+Deno.test("summaryPrefix: names the model, falls back to the model id", () => {
+  const ru = (model: string | null) => summaryPrefix(dictionaries.ru, model);
+  assertEquals(ru("openai/gpt-6-luna"), "Пересказ Luna по статье");
+  assertEquals(ru("anthropic/claude-haiku-5.5"), "Пересказ Haiku по статье");
+  assertEquals(ru("@cf/meta/llama-4-scout"), "Пересказ llama-4-scout по статье");
+});
+
+Deno.test("summaryPrefix: names no model when it is not known", () => {
+  assertEquals(summaryPrefix(dictionaries.ru, null), "Пересказ по статье");
+  assertEquals(summaryPrefix(dictionaries.en, null), "Summary from");
 });

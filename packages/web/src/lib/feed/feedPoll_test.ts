@@ -80,6 +80,7 @@ function article(overrides: Partial<ArticleListItem>): ArticleListItem {
     image_height: null,
     processing_started_at: null,
     faithfulness_enforced_at: null,
+    summary_model: null,
     ...overrides,
   };
 }

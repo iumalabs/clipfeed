@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ArticleListItem } from "@clipfeed/shared/types";
 import type { Dictionary, Lang } from "../i18n/i18n.ts";
-import { viaLabel } from "../i18n/i18n.ts";
+import { summaryPrefix, viaLabel } from "../i18n/i18n.ts";
 import { getAdminArticle, getArticle, translateArticle } from "../lib/api/api.ts";
 import { selectSummaryFields } from "../lib/content/summaryFields.ts";
 import { formatDate, hostnameFromUrl, resolveCardDateIso } from "../lib/format/format.ts";
@@ -603,7 +603,7 @@ export function ArticleCard(props: ArticleCardProps) {
           </div>
           <div class="card-footer">
             <p class="card-footer-text">
-              {dict.summaryByPrefix}{" "}
+              {summaryPrefix(dict, article.summary_model)}{" "}
               <a href={article.url} target="_blank" rel="noopener">{source ?? article.url}</a> ·
               {" "}
               {dict.summaryAddedVia} {viaLabel(dict, article.added_via)}

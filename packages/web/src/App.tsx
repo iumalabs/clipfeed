@@ -113,6 +113,7 @@ async function fetchArticleList(
       faithfulness_verdict: null,
       faithfulness_json: null,
       faithfulness_enforced_at: null,
+      summary_model: null,
     })),
     next_cursor: res.next_cursor,
   };
@@ -162,6 +163,7 @@ async function fetchSemanticSearch(isOwner: boolean, query: string): Promise<Art
     faithfulness_verdict: null,
     faithfulness_json: null,
     faithfulness_enforced_at: null,
+    summary_model: null,
   }));
 }
 
@@ -178,6 +180,7 @@ async function fetchArticleById(isOwner: boolean, id: string): Promise<ArticleLi
     faithfulness_verdict: null,
     faithfulness_json: null,
     faithfulness_enforced_at: null,
+    summary_model: null,
   };
 }
 
@@ -848,6 +851,7 @@ export function App() {
           image_height: null,
           processing_started_at: null,
           faithfulness_enforced_at: null,
+          summary_model: null,
         },
         ...current,
       ]);
