@@ -1,8 +1,9 @@
 import { extractArticle, type ExtractedArticle, MAX_TEXT_CHARS } from "./extract.ts";
 import { safeFetchText } from "./ssrf.ts";
 
-// Bounds the extra requests and parsing one article can cause.
-export const MAX_ARTICLE_PAGES = 5;
+// Bounds the extra requests and parsing one article can cause. Reviews often
+// have 6 to 10 short pages with the conclusions on the last one.
+export const MAX_ARTICLE_PAGES = 10;
 
 function withoutTrailingSlash(path: string): string {
   return path.replace(/\/+$/, "");

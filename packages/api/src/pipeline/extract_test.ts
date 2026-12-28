@@ -242,3 +242,17 @@ Deno.test("extractArticle: reads the first post of a Discourse topic without the
   assert(textContent.includes("Paragraph 3 of the article"));
   assertEquals(textContent.includes("A reply"), false);
 });
+
+Deno.test("extractArticle: finds the next page by the link's title when there is no rel=next", () => {
+  const html = `<html><body><article>${LONG_PARAGRAPHS}</article>` +
+    `<a href="/review/x/3">3</a><a href="/review/x/2" title="Go To Next Page">Next Page</a>` +
+    `</body></html>`;
+  assertEquals(extractArticle(html).nextPageHref, "/review/x/2");
+});
+
+Deno.test("extractArticle: prefers rel=next and ignores unrelated link titles", () => {
+  const link = `<a href="/other" title="Next post">Next</a>`;
+  const page = (head: string) => `<html><head>${head}</head><body>${link}</body></html>`;
+  assertEquals(extractArticle(page("")).nextPageHref, null);
+  assertEquals(extractArticle(page(`<link rel="next" href="/a/2">`)).nextPageHref, "/a/2");
+});

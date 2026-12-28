@@ -7,7 +7,7 @@ export interface ExtractedArticle {
   byline: string | null;
   textContent: string;
   publishedAt: string | null;
-  // Raw `<link rel="next">` value from the page. Untrusted: it may point to
+  // Raw link to the next page. Untrusted: it may point to
   // another post or another site (see multi-page.ts).
   nextPageHref: string | null;
 }
@@ -185,6 +185,17 @@ function revealScriptedContent(document: Document): void {
   if (firstPost) document.body.replaceChildren(firstPost);
 }
 
+// Not every site has a `rel="next"` link; phoronix.com only has a "Go To Next
+// Page" link in the body. A wrong match is harmless: multi-page.ts accepts only
+// the next page of the same article.
+function findNextPageHref(document: Document): string | null {
+  const link = document.querySelector("link[rel~='next']") ??
+    Array.from(document.querySelectorAll("a[href][title]")).find((a) =>
+      /^(go to )?next page$/i.test(a.getAttribute("title")!.trim())
+    );
+  return link?.getAttribute("href") ?? null;
+}
+
 // Parses raw HTML server-side and returns plain text only — the caller must
 // never forward the original HTML to a client.
 export function extractArticle(html: string, fallbackTitle?: string): ExtractedArticle {
@@ -206,7 +217,7 @@ export function extractArticle(html: string, fallbackTitle?: string): ExtractedA
   // happen first.
   const publishedAt = extractPublishedDate(document);
 
-  const nextPageHref = document.querySelector("link[rel~='next']")?.getAttribute("href") ?? null;
+  const nextPageHref = findNextPageHref(document as unknown as Document);
 
   revealScriptedContent(document as unknown as Document);
   keepContentColumn(document as unknown as Document);
