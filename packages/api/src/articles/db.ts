@@ -1476,7 +1476,7 @@ const SECURITY_STREAM_SQL =
 // `scope` splits the two independent Telegram streams. "security" holds The
 // Hacker News findings accepted by the security feed job. "general" holds
 // everything else except Hacker News (`hn` tag, news.ycombinator.com), which
-// has its own feed on the site and is not sent to Telegram by the drip.
+// is not sent to Telegram by the drip.
 // `all` applies no filter.
 export async function getNextPublishCandidate(
   db: D1Database,

@@ -77,6 +77,10 @@ import { ScrollToTopButton } from "./components/ScrollToTopButton.tsx";
 import { DeepLinkedArticle } from "./components/DeepLinkedArticle.tsx";
 import { NotFound } from "./components/NotFound.tsx";
 
+// The header's "Hacker News" button. Not to be confused with
+// news.ycombinator.com, whose articles have the `hn` tag.
+const HACKER_NEWS_SOURCE = "thehackernews.com";
+
 const SEARCH_DEBOUNCE_MS = 300;
 const PAGE_LIMIT = 20;
 // Safety valve for the initial "keep fetching until Today+Yesterday are
@@ -1002,15 +1006,13 @@ export function App() {
     setSearchInput("");
     dispatchFilter({ type: "set-query", query: "" });
   };
-  // Dedicated Hacker News feed: the agent tags every HN-sourced article
-  // with `hn` (see packages/api/sources.json), so this opens the existing
-  // tag filter in a clean view (no source/search/archive leftovers) and
-  // toggles back off when clicked again.
+  // The Hacker News feed: opens the existing source filter in a clean view (no
+  // tag/search/archive leftovers) and toggles back off when clicked again.
   const handleHnFeedClick = () => {
-    const opening = activeTag !== "hn";
-    dispatchFilter({ type: "set-tag", tag: opening ? "hn" : null });
+    const opening = activeSource !== HACKER_NEWS_SOURCE;
+    dispatchFilter({ type: "set-source", source: opening ? HACKER_NEWS_SOURCE : null });
     if (opening) {
-      dispatchFilter({ type: "set-source", source: null });
+      dispatchFilter({ type: "set-tag", tag: null });
       dispatchFilter({ type: "set-query", query: "" });
       setSearchInput("");
       setArchivedView(false);
@@ -1054,7 +1056,7 @@ export function App() {
         onLangChange={setLang}
         theme={theme}
         onThemeToggle={toggleTheme}
-        hnFeedActive={activeTag === "hn"}
+        hnFeedActive={activeSource === HACKER_NEWS_SOURCE}
         onHnFeedClick={handleHnFeedClick}
         searchValue={searchInput}
         onSearchChange={setSearchInput}
