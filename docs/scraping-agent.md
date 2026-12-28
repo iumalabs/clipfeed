@@ -86,12 +86,12 @@ this older counter stays read-only (still consulted, still respected) during the
 entries age out naturally via their existing 30-day TTL; nothing writes a fresh `thinhost:` key
 anymore.
 
-**Multi-page articles.** Some sites split a review into numbered pages (servethehome.com). When a
-page has `<link rel="next">` pointing to the same article path plus the next page number,
-`multi-page.ts` fetches that page through the same SSRF guard and appends its text, up to 5 pages
-and the usual 30,000-character limit. Any other `rel="next"` target, such as the next post, is
-ignored. If a later page fails to load, the text collected so far is used and `article_page_failed`
-is logged.
+**Multi-page articles.** Some sites split a review into numbered pages (servethehome.com,
+phoronix.com). When a page has a `<link rel="next">` or a link titled "Next page" that points to the
+same article path plus the next page number, `multi-page.ts` fetches that page through the same SSRF
+guard and appends its text, up to 15 pages and the usual 30,000-character limit. Any other target,
+such as the next post, is ignored. If a later page fails to load, the text collected so far is used
+and `article_page_failed` is logged.
 
 **Text that only a script reveals.** `extract.ts` also reads content that React streams in
 `<div hidden id="S:…">` blocks and the first post of a Discourse topic, which the forum puts inside
