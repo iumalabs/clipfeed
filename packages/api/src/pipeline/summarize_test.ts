@@ -7,6 +7,7 @@ import {
   DEFAULT_RELAXED_SPEC,
   DEFAULT_STRICT_SPEC,
   DEFAULT_SUMMARY_BODY_TARGET_CHARS,
+  deriveArticleSpec,
   deriveSummarySpec,
   FEW_SHOT_EXAMPLE_SUMMARY,
   MAX_TRUNCATION_RETRY_TOKENS,
@@ -1476,4 +1477,20 @@ Deno.test("validateEnglishFields: a duplicate bullet is repaired the same way th
   } finally {
     console.log = original;
   }
+});
+
+Deno.test("deriveArticleSpec: the body target grows with the article, within limits", () => {
+  const target = (textChars: number, setting = 800) =>
+    deriveArticleSpec(setting, textChars).targetTotalChars;
+  assertEquals(target(500), 800);
+  assertEquals(target(3_200), 800);
+  assertEquals(target(8_000), 2_000);
+  assertEquals(target(30_000), 2_400);
+  assertEquals(target(30_000, 3_000), 4_000); // never above the setting's own maximum
+});
+
+Deno.test("deriveArticleSpec: a longer body does not raise the tldr minimum", () => {
+  const long = deriveArticleSpec(800, 30_000);
+  assertEquals(long.minTldrChars, deriveSummarySpec(800, "strict").minTldrChars);
+  assertEquals([long.minBodyParagraphs, long.maxBodyParagraphs], [3, 4]);
 });

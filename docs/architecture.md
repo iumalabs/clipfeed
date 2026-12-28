@@ -40,7 +40,10 @@ no separate "prompt number" and "validator number" that can drift out of sync wi
 how much summary you want to read — the target _total_ body length in characters, across all
 paragraphs, for the (Russian-only, see
 [Russian-first summaries & lazy English](#russian-first-summaries--lazy-english) below) generated
-summary. Everything else derives from it:
+summary. For a long article the target grows to a quarter of its text, up to three times the
+setting: with the default, 800 characters for texts up to 3,200, 2,000 for 8,000, and 2,400 from
+9,600 on (`deriveArticleSpec`). Everything else derives from the resulting target, except the tldr
+minimum, which always uses the setting:
 
 - **Paragraph count** widens as the target grows, based on the tier your target falls into (≤900,
   ≤2000, beyond): STRICT gets 2, 2–3, or 3–4 paragraphs; RELAXED gets one extra paragraph of
