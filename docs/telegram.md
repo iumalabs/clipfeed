@@ -149,14 +149,14 @@ so posts are spread evenly instead of arriving in pairs:
 
 - the **general queue** goes at `:00` and `:30`. It picks the oldest `ready`, non-archived,
   not-yet-published article added **in the last 24 hours** that belongs to neither the security
-  queue nor the Hacker News feed (`hn` tag), up to `PUBLISH_MAX_PER_DAY` sends;
+  queue nor Hacker News (`hn` tag), up to `PUBLISH_MAX_PER_DAY` sends;
 - the **security queue** goes at `:15` and `:45`. It picks the oldest such article found by the
   [security stream](#security-stream-the-hacker-news), up to `PUBLISH_SECURITY_MAX_PER_DAY` sends,
   with its own counter and no effect on the general cap.
 
 If a queue is empty on its turn, nothing is sent and the other queue does not take the slot.
-Articles from Hacker News (`news.ycombinator.com`) stay in their own feed on the site and are not
-posted by the drip.
+Articles from Hacker News (`news.ycombinator.com`) stay in the feed on the site and are not posted
+by the drip.
 
 Keep the cron at 15 minutes: with `*/30` the security queue never gets a turn.
 
