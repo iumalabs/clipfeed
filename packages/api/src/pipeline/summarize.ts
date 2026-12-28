@@ -560,7 +560,7 @@ const MAX_PRIOR_VIOLATIONS_CHARS = 300;
 export type PriorViolationsKind = "content" | "faithfulness";
 
 const DISCUSSION_NOTE =
-  "\n\nThe content above is a Hacker News discussion of a page that could not be read, not the page itself. Say in the TL;DR that the summary is based on the discussion. Explain what the page is about as far as the comments show it, then the main opinions, including the disagreements. Attribute claims and opinions to commenters instead of stating them as facts, and do not name commenters.";
+  "\n\nThe content above is a Hacker News discussion of a page that could not be read, not the page itself. Start the TL;DR with the news itself and mention there in a few words, in the language of the digest, that this is from the Hacker News discussion; do not explain that the original page is missing. Explain what the page is about as far as the comments show it, then the main opinions, including the disagreements. Attribute claims and opinions to commenters instead of stating them as facts, and do not name commenters.";
 
 export function buildUserMessage(
   title: string,
