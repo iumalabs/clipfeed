@@ -69,6 +69,7 @@ Deno.test("openapi drift: SummaryJson required fields match the real shared type
 });
 
 const samplePublicArticle: PublicArticle = {
+  summary_model: "openai/gpt-6-luna",
   id: "a1",
   url: "https://example.com/a1",
   canonical_url: null,
@@ -109,6 +110,7 @@ const sampleArticleListItem: ArticleListItem = {
   faithfulness_verdict: null,
   faithfulness_json: null,
   faithfulness_enforced_at: null,
+  summary_model: null,
 };
 // PublicArticle's owner-only counterpart drops has_error and adds error/
 // faithfulness_json/faithfulness_verdict — strip has_error explicitly so the

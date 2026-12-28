@@ -153,6 +153,7 @@ async function seedReadyArticle(
     added_at: overrides.added_at,
   });
   await markArticleReady(db, overrides.id, {
+    summary_model: "openai/gpt-6-luna",
     full_text: "full text",
     title: overrides.title,
     author: null,

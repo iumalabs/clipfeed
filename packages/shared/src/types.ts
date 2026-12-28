@@ -168,6 +168,9 @@ export interface Article {
   // PublicArticle below) — never rendered anywhere, just gates a later
   // resummarize/heal cycle from restarting the cycle.
   faithfulness_enforced_at: string | null;
+  // The model that wrote the current summary, e.g. "openai/gpt-6-luna". Null
+  // for a row summarized before this column existed (migration 0014).
+  summary_model: string | null;
 }
 
 export type ArticleListItem = Omit<Article, "full_text">;

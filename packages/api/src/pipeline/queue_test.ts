@@ -209,6 +209,7 @@ Deno.test("processQueueMessage: 'resummarize' kind with stored full_text skips f
   const env = makeEnv();
   await insertPending(env, "a3", "https://example.com/resum");
   await markArticleReady(env.DB, "a3", {
+    summary_model: "openai/gpt-6-luna",
     full_text: "Some already-extracted article text.",
     title: "Existing Title",
     author: null,
@@ -452,6 +453,7 @@ Deno.test("processDeadLetterMessage: idempotent — does not clobber an already-
   const env = makeEnv();
   await insertPending(env, "dlq-2", "https://example.com/dlq-2");
   await markArticleReady(env.DB, "dlq-2", {
+    summary_model: "openai/gpt-6-luna",
     full_text: "Already summarized.",
     title: "Existing",
     author: null,

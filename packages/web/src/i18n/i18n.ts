@@ -65,7 +65,9 @@ export interface Dictionary {
   readMore: string;
   tldrLabel: string;
   keyTakeawaysHeading: string;
+  // `{model}` is replaced by summaryPrefix below.
   summaryByPrefix: string;
+  summaryUnknownModelPrefix: string;
   summaryAddedVia: string;
   archiveAction: string;
   unarchiveAction: string;
@@ -207,7 +209,8 @@ const ru: Dictionary = {
   readMore: "читать далее",
   tldrLabel: "TL;DR",
   keyTakeawaysHeading: "Итог",
-  summaryByPrefix: "Пересказ Claude по статье",
+  summaryByPrefix: "Пересказ {model} по статье",
+  summaryUnknownModelPrefix: "Пересказ по статье",
   summaryAddedVia: "добавлено",
   archiveAction: "В архив",
   unarchiveAction: "Из архива",
@@ -350,7 +353,8 @@ const en: Dictionary = {
   readMore: "read more",
   tldrLabel: "TL;DR",
   keyTakeawaysHeading: "Key points",
-  summaryByPrefix: "Summary by Claude from",
+  summaryByPrefix: "Summary by {model} from",
+  summaryUnknownModelPrefix: "Summary from",
   summaryAddedVia: "added via",
   archiveAction: "Archive",
   unarchiveAction: "Unarchive",
@@ -445,6 +449,20 @@ export function readStoredLang(storage: Pick<Storage, "getItem">): Lang {
 
 export function writeStoredLang(storage: Pick<Storage, "setItem">, lang: Lang): void {
   storage.setItem(LANG_STORAGE_KEY, lang);
+}
+
+// "openai/gpt-6-luna" -> "Luna", "anthropic/claude-haiku-5.5" -> "Claude". Any
+// other model is shown by its id without the provider.
+function modelLabel(model: string | null | undefined): string | null {
+  if (!model) return null;
+  if (/claude/i.test(model)) return "Claude";
+  if (/luna/i.test(model)) return "Luna";
+  return model.split("/").at(-1)!;
+}
+
+export function summaryPrefix(dict: Dictionary, model: string | null): string {
+  const label = modelLabel(model);
+  return label ? dict.summaryByPrefix.replace("{model}", label) : dict.summaryUnknownModelPrefix;
 }
 
 export function viaLabel(dict: Dictionary, addedVia: AddedVia): string {

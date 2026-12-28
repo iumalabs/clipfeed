@@ -48,6 +48,7 @@ function mockPublicArticle(id: string, titleRu: string, tldrRu: string) {
     image_width: null,
     image_height: null,
     processing_started_at: null,
+    summary_model: null,
   };
 }
 

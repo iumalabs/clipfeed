@@ -1051,6 +1051,58 @@ Deno.test("runArticlePipeline: Haiku fallback and Luna regeneration both fail th
   }
 });
 
+for (
+  const [alreadyEnforced, expected] of [
+    [true, "anthropic/claude-haiku-5.5"], // the fallback's summary is kept
+    [false, "openai/gpt-6-luna"], // Luna rewrites it after the judge's "fail"
+  ] as const
+) {
+  Deno.test(`runArticlePipeline: stores the model that wrote the final summary (${expected})`, async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (() => Promise.resolve(anthropicSuccessResponse())) as typeof fetch;
+    try {
+      const db = new ControllableD1();
+      let judged = 0;
+      const gateway = fakeGatewayWithJudge(() =>
+        Promise.resolve(judgeResponse(judged++ === 0 ? "contradicted" : "supported"))
+      );
+      const env = makePipelineEnv({
+        DB: db as unknown as D1Database,
+        FAITHFULNESS_ENFORCE: "true",
+        AI: {
+          run(model, input, options) {
+            if (model === "anthropic/claude-haiku-5.5") {
+              return Promise.resolve({
+                stop_reason: "end_turn",
+                content: [{ type: "text", text: JSON.stringify(VALID_SUMMARY) }],
+              });
+            }
+            if (options?.gateway.metadata?.route === "summary") {
+              return Promise.reject(new Error("Luna unavailable"));
+            }
+            return gateway.run(model, input, options);
+          },
+        },
+      });
+      await runArticlePipeline(env, {
+        id: "p-model",
+        url: "https://example.com/x",
+        html: ARTICLE_HTML,
+        requestTags: [],
+        addedVia: "manual",
+        alreadyEnforced,
+        source: null,
+        addedAt: "2026-01-01T00:00:00.000Z",
+      });
+      const row = db.rows.get("p-model")!;
+      assertEquals(row.status, "ready");
+      assertEquals(row.summary_model, expected);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+}
+
 Deno.test("runArticlePipeline: alreadyEnforced=true -> a fresh 'fail' verdict is recorded only, never re-attempts repair/regeneration (single-attempt cap)", async () => {
   const originalFetch = globalThis.fetch;
   let fetchCalls = 0;

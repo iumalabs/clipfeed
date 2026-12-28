@@ -50,6 +50,7 @@ import type { Article, ArticleListItem } from "@clipfeed/shared/types";
 // type-check or is automatically reflected in `expected`, so a future
 // LIST_COLUMNS omission fails this test rather than silently degrading.
 const sampleListItem: ArticleListItem = {
+  summary_model: "openai/gpt-6-luna",
   id: "a1",
   url: "https://example.com/a1",
   canonical_url: null,
@@ -729,6 +730,7 @@ Deno.test("sweepStalePending: last-writer-safe — a real completion landing AFT
   // writes its own real result — markArticleReady is unconditional on id,
   // so this simply overwrites whatever the sweep left behind.
   await markArticleReady(db, "race-1", {
+    summary_model: "openai/gpt-6-luna",
     full_text: "text",
     title: "Race 1",
     author: null,
@@ -766,6 +768,7 @@ Deno.test("sweepStalePending: last-writer-safe — a real completion landing BEF
   );
 
   await markArticleReady(db, "race-2", {
+    summary_model: "openai/gpt-6-luna",
     full_text: "text",
     title: "Race 2",
     author: null,
@@ -848,6 +851,7 @@ Deno.test("markArticleReady: normalizes tags on the pipeline's success write", a
     added_at: "2026-01-01T00:00:00.000Z",
   });
   await markArticleReady(db, "t2", {
+    summary_model: "openai/gpt-6-luna",
     full_text: "full text",
     title: "t2",
     author: null,
@@ -1188,6 +1192,7 @@ Deno.test("markArticleReady: faithfulness omitted -> the 3 columns are not touch
     added_at: "2026-01-01T00:00:00.000Z",
   });
   await markArticleReady(db, "f1", {
+    summary_model: "openai/gpt-6-luna",
     full_text: "full text",
     title: "f1",
     author: null,
@@ -1214,6 +1219,7 @@ Deno.test("markArticleReady: faithfulness present -> all 3 columns written, JSON
     added_at: "2026-01-01T00:00:00.000Z",
   });
   await markArticleReady(db, "f2", {
+    summary_model: "openai/gpt-6-luna",
     full_text: "full text",
     title: "f2",
     author: null,
@@ -1249,6 +1255,7 @@ Deno.test("markArticleReady: faithfulness with a null verdict (judge unparseable
     added_at: "2026-01-01T00:00:00.000Z",
   });
   await markArticleReady(db, "f3", {
+    summary_model: "openai/gpt-6-luna",
     full_text: "full text",
     title: "f3",
     author: null,
@@ -1280,6 +1287,7 @@ Deno.test("updateFaithfulnessOnly: updates only the 3 faithfulness columns, leav
     added_at: "2026-01-01T00:00:00.000Z",
   });
   await markArticleReady(db, "f4", {
+    summary_model: "openai/gpt-6-luna",
     full_text: "full text",
     title: "f4",
     author: null,
@@ -1348,6 +1356,7 @@ Deno.test("markEmbedded: writes embedded_at, leaves everything else untouched", 
     added_at: "2026-01-01T00:00:00.000Z",
   });
   await markArticleReady(db, "e1", {
+    summary_model: "openai/gpt-6-luna",
     full_text: "full text",
     title: "e1",
     author: null,
@@ -1377,6 +1386,7 @@ Deno.test("listUnembeddedArticles/countUnembeddedArticles: only 'ready', non-arc
     added_at: "2026-01-01T00:00:00.000Z",
   });
   await markArticleReady(db, "ready-unembedded-old", {
+    summary_model: "openai/gpt-6-luna",
     full_text: "full text",
     title: "one",
     author: null,
@@ -1396,6 +1406,7 @@ Deno.test("listUnembeddedArticles/countUnembeddedArticles: only 'ready', non-arc
     added_at: "2026-01-02T00:00:00.000Z",
   });
   await markArticleReady(db, "ready-unembedded-new", {
+    summary_model: "openai/gpt-6-luna",
     full_text: "full text",
     title: "two",
     author: null,
@@ -1415,6 +1426,7 @@ Deno.test("listUnembeddedArticles/countUnembeddedArticles: only 'ready', non-arc
     added_at: "2026-01-01T12:00:00.000Z",
   });
   await markArticleReady(db, "ready-already-embedded", {
+    summary_model: "openai/gpt-6-luna",
     full_text: "full text",
     title: "three",
     author: null,
@@ -1463,6 +1475,7 @@ Deno.test("getArticlesByIds: returns full rows (including full_text) for every m
     added_at: "2026-01-01T00:00:00.000Z",
   });
   await markArticleReady(db, "g1", {
+    summary_model: "openai/gpt-6-luna",
     full_text: "the full text",
     title: "one",
     author: null,
@@ -1512,6 +1525,7 @@ Deno.test("getArticlesByIds: an empty id list returns an empty array without que
 
 Deno.test("toPublicArticle: strips faithfulness_json and faithfulness_verdict", () => {
   const article: Article = {
+    summary_model: "openai/gpt-6-luna",
     id: "a1",
     url: "https://example.com/a1",
     canonical_url: null,
@@ -1556,6 +1570,7 @@ Deno.test("toPublicArticle: strips faithfulness_json and faithfulness_verdict", 
 
 Deno.test("toPublicListItem: strips faithfulness_json and faithfulness_verdict", () => {
   const item: ArticleListItem = {
+    summary_model: "openai/gpt-6-luna",
     id: "a2",
     url: "https://example.com/a2",
     canonical_url: null,

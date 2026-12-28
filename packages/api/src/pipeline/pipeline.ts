@@ -159,6 +159,8 @@ interface FaithfulnessStageOutcome {
   // auto-archived) — the caller must stop, never fall through to persist.
   proceed: boolean;
   summary: SummaryJson;
+  // Set when `summary` was regenerated here, possibly by another model.
+  retryModel?: string;
   // true only when the judge actually ran (check enabled) — distinguishes
   // "disabled, nothing to write" from "ran, but the judge's own output was
   // unparseable" (verdict null either way, but the latter still has a
@@ -289,7 +291,7 @@ async function runFaithfulnessStage(
   }
 
   const violations = buildFaithfulnessRetryViolations(summary, first.json);
-  const { summary: retriedSummary } = await runSummarization(
+  const { summary: retriedSummary, model: retryModel } = await runSummarization(
     env,
     title,
     text,
@@ -330,6 +332,7 @@ async function runFaithfulnessStage(
   return {
     proceed: true,
     summary: retriedSummary,
+    retryModel,
     ran: true,
     verdict: second.verdict,
     json: second.json,
@@ -581,6 +584,7 @@ export async function runArticlePipeline(env: Env, input: PipelineInput): Promis
         faithfulness.summary.bullets_ru,
       ),
       summary_json: faithfulness.summary,
+      summary_model: faithfulness.retryModel ?? model,
       tags: mergeTags(input.requestTags, faithfulness.summary.tags),
       faithfulness: faithfulness.ran
         ? {
@@ -715,6 +719,7 @@ export async function runResummarization(env: Env, input: ResummarizeInput): Pro
         faithfulness.summary.bullets_ru,
       ),
       summary_json: faithfulness.summary,
+      summary_model: faithfulness.retryModel ?? model,
       tags: mergeTags(input.requestTags, faithfulness.summary.tags),
       faithfulness: faithfulness.ran
         ? {

@@ -34,6 +34,7 @@ function article(overrides: Partial<ArticleListItem> & { id: string }): ArticleL
     image_height: null,
     processing_started_at: null,
     faithfulness_enforced_at: null,
+    summary_model: null,
     ...overrides,
   };
 }

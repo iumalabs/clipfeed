@@ -176,7 +176,8 @@
           "image_width",
           "image_height",
           "processing_started_at",
-          "faithfulness_enforced_at"
+          "faithfulness_enforced_at",
+          "summary_model"
         ],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
@@ -243,6 +244,10 @@
             "type": ["string", "null"],
             "format": "date-time",
             "description": "Set once this article's single lifetime faithfulness remediation attempt (surgical bullet-repair or one informed regeneration) has run, regardless of outcome. Owner-only bookkeeping; never rendered, gates a later resummarize/heal cycle from restarting the cycle."
+          },
+          "summary_model": {
+            "type": ["string", "null"],
+            "description": "The model that wrote the current summary, e.g. \"openai/gpt-6-luna\". Null for articles summarized before this field existed."
           }
         }
       },
@@ -292,6 +297,7 @@
           "image_source_url",
           "image_width",
           "image_height",
+          "summary_model",
           "has_error"
         ],
         "properties": {
@@ -323,6 +329,7 @@
           "image_source_url": { "type": ["string", "null"], "format": "uri" },
           "image_width": { "type": ["integer", "null"] },
           "image_height": { "type": ["integer", "null"] },
+          "summary_model": { "type": ["string", "null"] },
           "has_error": {
             "type": "boolean",
             "description": "True when this failed article has a stored error a retry might fix — the raw string itself is owner-only."
