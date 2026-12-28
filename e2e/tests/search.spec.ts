@@ -87,6 +87,24 @@ test("switching to semantic mode fires a request to the semantic endpoint and re
   expect(semanticRequested).toBe(true);
 });
 
+test("a visitor sees which model wrote the summary", async ({ page }) => {
+  await installFixedClock(page);
+  await page.goto("/");
+  await page.route("**/api/search*", async (route) => {
+    const article = {
+      ...mockPublicArticle("mock-model", "Статья с известной моделью", "TLDR"),
+      summary_model: "openai/gpt-6-luna",
+    };
+    await route.fulfill({ json: { items: [{ article, score: 0.9 }] } });
+  });
+
+  await page.locator(".search-input").fill("квантовый");
+  await page.locator(".search-mode-toggle button").nth(1).click();
+  const card = page.locator(".card", { hasText: "Статья с известной моделью" });
+  await card.locator(".card-title-button").click();
+  await expect(card.locator(".card-footer-text")).toContainText("Пересказ Luna по статье");
+});
+
 test("a zero-keyword-result search automatically falls back to semantic mode", async ({ page }) => {
   await installFixedClock(page);
   await page.goto("/");
