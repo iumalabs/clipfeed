@@ -1,5 +1,5 @@
 import "../env.d.ts";
-import { assertEquals, assertRejects } from "@std/assert";
+import { assert, assertEquals, assertRejects } from "@std/assert";
 import {
   buildEnglishSystemPrompt,
   buildSystemPrompt,
@@ -1493,4 +1493,12 @@ Deno.test("deriveArticleSpec: a longer body does not raise the tldr minimum", ()
   const long = deriveArticleSpec(800, 30_000);
   assertEquals(long.minTldrChars, deriveSummarySpec(800, "strict").minTldrChars);
   assertEquals([long.minBodyParagraphs, long.maxBodyParagraphs], [3, 4]);
+});
+
+Deno.test("both prompts ask for the message and every main point of the source", () => {
+  for (const build of [buildSystemPrompt, buildEnglishSystemPrompt]) {
+    const prompt = build(DEFAULT_STRICT_SPEC);
+    assert(prompt.includes("COVERAGE: the digest must carry the source's message"));
+    assert(prompt.includes("drop a\nsecondary figure or example, never a main point"));
+  }
 });
