@@ -55,6 +55,7 @@ interface ArticleRow {
   processing_started_at: string | null;
   faithfulness_enforced_at: string | null;
   summary_model: string | null;
+  discussion_url: string | null;
 }
 
 type ArticleRowNoText = Omit<ArticleRow, "full_text">;
@@ -160,6 +161,7 @@ function rowToListItem(row: ArticleRowNoText): ArticleListItem {
     processing_started_at: row.processing_started_at,
     faithfulness_enforced_at: row.faithfulness_enforced_at,
     summary_model: row.summary_model,
+    discussion_url: row.discussion_url,
   };
 }
 
@@ -276,6 +278,9 @@ export interface PipelineSuccessUpdate {
   summary_ru: string;
   summary_json: SummaryJson;
   summary_model: string;
+  // Where the text came from when the page could not be read, null when it was
+  // read. Left out by a run that reuses the stored text.
+  discussion_url?: string | null;
   tags: string[];
   // Omitted entirely (not just null) when the faithfulness check is
   // disabled (see faithfulness.ts) — the pipeline must behave EXACTLY as
@@ -363,6 +368,10 @@ export async function markArticleReady(
   if (update.faithfulnessEnforcedAt) {
     sets.push("faithfulness_enforced_at = ?");
     binds.push(update.faithfulnessEnforcedAt);
+  }
+  if (update.discussion_url !== undefined) {
+    sets.push("discussion_url = ?");
+    binds.push(update.discussion_url);
   }
   if (update.publishedAt) {
     sets.push("published_at = ?");
@@ -1073,7 +1082,7 @@ export interface ListArticlesResult {
 // in production, invisible to FakeD1's tests since it returns whole stored
 // rows regardless of the projected column list).
 export const LIST_COLUMNS =
-  "id, url, canonical_url, title, source, author, published_at, added_at, added_via, lang_original, summary_ru, summary_en, summary_json, tags, status, archived, error, fail_class, heal_attempts, faithfulness_verdict, faithfulness_json, faithfulness_checked_at, embedded_at, telegram_published_at, en_generated_at, image_key, image_source_url, image_width, image_height, processing_started_at, faithfulness_enforced_at, summary_model";
+  "id, url, canonical_url, title, source, author, published_at, added_at, added_via, lang_original, summary_ru, summary_en, summary_json, tags, status, archived, error, fail_class, heal_attempts, faithfulness_verdict, faithfulness_json, faithfulness_checked_at, embedded_at, telegram_published_at, en_generated_at, image_key, image_source_url, image_width, image_height, processing_started_at, faithfulness_enforced_at, summary_model, discussion_url";
 
 export interface ListQuery {
   sql: string;

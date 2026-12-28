@@ -551,6 +551,7 @@ Deno.test("runResummarization: a summary that reads as a buying-guide roundup is
       requestTags: [],
       addedVia: "manual",
       alreadyEnforced: false,
+      isDiscussion: false,
       source: null,
       addedAt: "2026-01-01T00:00:00.000Z",
     });
@@ -1304,6 +1305,7 @@ Deno.test("runResummarization: an agent article sends prior violations to Luna o
       requestTags: [],
       addedVia: "agent",
       alreadyEnforced: false,
+      isDiscussion: false,
       source: null,
       addedAt: "2026-01-01T00:00:00.000Z",
       priorViolations: "tldr_ru must be at least 150 characters (got 40)",
@@ -1538,6 +1540,7 @@ Deno.test("runResummarization: a manually-added article that just went ready for
       requestTags: [],
       addedVia: "manual",
       alreadyEnforced: false,
+      isDiscussion: false,
       source: null,
       addedAt: "2026-01-02T00:00:00.000Z",
     });
@@ -1567,6 +1570,7 @@ Deno.test("runResummarization: re-summarizing an already-published article is id
       requestTags: [],
       addedVia: "manual",
       alreadyEnforced: false,
+      isDiscussion: false,
       source: null,
       addedAt: "2026-01-02T00:00:00.000Z",
     });
@@ -1582,6 +1586,7 @@ Deno.test("runResummarization: re-summarizing an already-published article is id
       requestTags: [],
       addedVia: "manual",
       alreadyEnforced: false,
+      isDiscussion: false,
       source: null,
       addedAt: "2026-01-02T00:00:00.000Z",
     });
@@ -1683,4 +1688,104 @@ Deno.test("runArticlePipeline: a scanned PDF fails without reaching the model", 
   assertEquals(row?.status, "failed");
   assertEquals(row?.error, "extraction: insufficient text (0 chars)");
   assertEquals(modelCalls, 0);
+});
+
+// --- Hacker News discussion instead of an unreadable page ---
+
+const DISCUSSED_URL = "https://refusing.example/post";
+
+function stubDiscussion(page: () => Response, comments: number) {
+  const requested: string[] = [];
+  const prompts: string[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.hostname === "gateway.example.test") {
+      prompts.push(String(init?.body));
+      return Promise.resolve(anthropicSuccessResponse());
+    }
+    requested.push(url.hostname);
+    if (url.href === DISCUSSED_URL) return Promise.resolve(page());
+    if (url.pathname === "/api/v1/search") {
+      return Promise.resolve(Response.json({
+        hits: [{ objectID: "7", title: "Story", url: DISCUSSED_URL, num_comments: comments }],
+      }));
+    }
+    if (url.pathname === "/api/v1/items/7") {
+      return Promise.resolve(Response.json({
+        id: 7,
+        children: [{ id: 8, text: "The post describes a new compiler.", children: [] }],
+      }));
+    }
+    return Promise.resolve(Response.json({ kids: [8] }));
+  }) as typeof fetch;
+  return { requested, prompts, restore: () => (globalThis.fetch = originalFetch) };
+}
+
+async function runDiscussed(page: () => Response, addedVia: AddedVia, comments = 50) {
+  const db = new ControllableD1();
+  const cache = new FakeKV();
+  const stub = stubDiscussion(page, comments);
+  try {
+    const env = makePipelineEnv({
+      DB: db as unknown as D1Database,
+      CACHE: cache as unknown as KVNamespace,
+      FAITHFULNESS_CHECK: "false",
+    });
+    await runArticlePipeline(env, {
+      id: "p-discussed",
+      url: DISCUSSED_URL,
+      requestTitle: "Story",
+      requestTags: ["hn"],
+      addedVia,
+      alreadyEnforced: false,
+      source: null,
+      addedAt: "2026-01-01T00:00:00.000Z",
+    });
+  } finally {
+    stub.restore();
+  }
+  return { row: db.rows.get("p-discussed"), cache, ...stub };
+}
+
+const refused = () => new Response("no", { status: 403 });
+
+Deno.test("runArticlePipeline: a refused agent article is summarized from its discussion", async () => {
+  const { row, prompts, cache } = await runDiscussed(refused, "agent");
+  assertEquals(row?.status, "ready");
+  assertEquals(row?.title, "Story");
+  assertEquals(row?.discussion_url, "https://news.ycombinator.com/item?id=7");
+  assertEquals(row?.full_text, "Comment: The post describes a new compiler.");
+  assert(prompts[0].includes("a Hacker News discussion of a page that could not be read"));
+  // The host is still worth picking from.
+  assertEquals(await cache.get("autostat:refusing.example"), null);
+});
+
+Deno.test("runArticlePipeline: a page with almost no text is summarized from its discussion", async () => {
+  const thin = () =>
+    new Response("<html><head><title>Just a moment</title></head><body>Wait</body></html>", {
+      headers: { "content-type": "text/html" },
+    });
+  const { row } = await runDiscussed(thin, "agent");
+  assertEquals([row?.status, row?.title], ["ready", "Story"]);
+});
+
+Deno.test("runArticlePipeline: without a large enough discussion the original failure stays", async () => {
+  const { row, prompts, cache } = await runDiscussed(refused, "agent", 5);
+  assertEquals(row?.status, "failed");
+  assertEquals(row?.error, "internal: fetch: upstream responded 403");
+  assertEquals(prompts, []);
+  assertEquals(await cache.get("autostat:refusing.example"), "1");
+});
+
+Deno.test("runArticlePipeline: an outage is left to a later retry of the page", async () => {
+  const { row, requested } = await runDiscussed(() => new Response("", { status: 503 }), "agent");
+  assertEquals(row?.error, "internal: fetch: upstream responded 503");
+  assertEquals(requested, ["refusing.example"]);
+});
+
+Deno.test("runArticlePipeline: a link saved by the owner is never looked up elsewhere", async () => {
+  const { row, requested } = await runDiscussed(refused, "manual");
+  assertEquals(row?.status, "failed");
+  assertEquals(requested, ["refusing.example"]);
 });

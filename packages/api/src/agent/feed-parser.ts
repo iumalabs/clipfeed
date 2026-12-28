@@ -24,7 +24,7 @@ function extractTag(block: string, tag: string): string | null {
   return match ? match[1] : null;
 }
 
-function decodeEntities(raw: string): string {
+export function decodeEntities(raw: string): string {
   return raw
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/<[^>]+>/g, " ")

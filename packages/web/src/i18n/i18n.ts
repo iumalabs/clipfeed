@@ -68,6 +68,9 @@ export interface Dictionary {
   // `{model}` is replaced by summaryPrefix below.
   summaryByPrefix: string;
   summaryUnknownModelPrefix: string;
+  discussionSummaryByPrefix: string;
+  discussionSummaryUnknownModelPrefix: string;
+  originalArticlePrefix: string;
   summaryAddedVia: string;
   archiveAction: string;
   unarchiveAction: string;
@@ -211,6 +214,9 @@ const ru: Dictionary = {
   keyTakeawaysHeading: "Итог",
   summaryByPrefix: "Пересказ {model} по статье",
   summaryUnknownModelPrefix: "Пересказ по статье",
+  discussionSummaryByPrefix: "Пересказ {model} по обсуждению на",
+  discussionSummaryUnknownModelPrefix: "Пересказ по обсуждению на",
+  originalArticlePrefix: "Оригинал:",
   summaryAddedVia: "добавлено",
   archiveAction: "В архив",
   unarchiveAction: "Из архива",
@@ -355,6 +361,9 @@ const en: Dictionary = {
   keyTakeawaysHeading: "Key points",
   summaryByPrefix: "Summary by {model} from",
   summaryUnknownModelPrefix: "Summary from",
+  discussionSummaryByPrefix: "Summary by {model} of the discussion on",
+  discussionSummaryUnknownModelPrefix: "Summary of the discussion on",
+  originalArticlePrefix: "Original:",
   summaryAddedVia: "added via",
   archiveAction: "Archive",
   unarchiveAction: "Unarchive",
@@ -460,9 +469,17 @@ function modelLabel(model: string | null | undefined): string | null {
   return model.split("/").at(-1)!;
 }
 
-export function summaryPrefix(dict: Dictionary, model: string | null): string {
+export function summaryPrefix(
+  dict: Dictionary,
+  model: string | null,
+  isDiscussion = false,
+): string {
   const label = modelLabel(model);
-  return label ? dict.summaryByPrefix.replace("{model}", label) : dict.summaryUnknownModelPrefix;
+  if (!label) {
+    return isDiscussion ? dict.discussionSummaryUnknownModelPrefix : dict.summaryUnknownModelPrefix;
+  }
+  return (isDiscussion ? dict.discussionSummaryByPrefix : dict.summaryByPrefix)
+    .replace("{model}", label);
 }
 
 export function viaLabel(dict: Dictionary, addedVia: AddedVia): string {

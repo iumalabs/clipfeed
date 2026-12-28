@@ -36,6 +36,8 @@ type Article = {
   text: string;
   priorViolations?: string;
   priorViolationsKind?: PriorViolationsKind;
+  // The text is a discussion of the page, not the page itself.
+  isDiscussion?: boolean;
 };
 type Validated<T> = { ok: true; value: T } | { ok: false; violations: string[] };
 
@@ -170,6 +172,7 @@ export function generateSummary(
       article.text,
       article.priorViolations,
       article.priorViolationsKind,
+      article.isDiscussion,
     ),
     buildSummaryResponseSchema(spec),
     (raw) => {
@@ -194,7 +197,7 @@ export function generateEnglishSummary(
     "translation",
     spec,
     buildEnglishSystemPrompt(spec),
-    buildEnglishUserMessage(article.title, article.text),
+    buildEnglishUserMessage(article.title, article.text, article.isDiscussion),
     buildEnglishResponseSchema(spec),
     (raw) => {
       const parsed = parseEnglishJsonWithDiagnostics(raw);

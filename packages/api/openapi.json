@@ -177,7 +177,8 @@
           "image_height",
           "processing_started_at",
           "faithfulness_enforced_at",
-          "summary_model"
+          "summary_model",
+          "discussion_url"
         ],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
@@ -248,6 +249,11 @@
           "summary_model": {
             "type": ["string", "null"],
             "description": "The model that wrote the current summary, e.g. \"openai/gpt-6-luna\". Null for articles summarized before this field existed."
+          },
+          "discussion_url": {
+            "type": ["string", "null"],
+            "format": "uri",
+            "description": "The Hacker News discussion the summary was written from when the page itself could not be read. Null when the page was read."
           }
         }
       },
@@ -298,6 +304,7 @@
           "image_width",
           "image_height",
           "summary_model",
+          "discussion_url",
           "has_error"
         ],
         "properties": {
@@ -330,6 +337,7 @@
           "image_width": { "type": ["integer", "null"] },
           "image_height": { "type": ["integer", "null"] },
           "summary_model": { "type": ["string", "null"] },
+          "discussion_url": { "type": ["string", "null"], "format": "uri" },
           "has_error": {
             "type": "boolean",
             "description": "True when this failed article has a stored error a retry might fix — the raw string itself is owner-only."

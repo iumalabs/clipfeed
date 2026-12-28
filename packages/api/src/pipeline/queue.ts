@@ -130,6 +130,7 @@ export async function processQueueMessage(
         id: article.id,
         title: article.title,
         fullText: article.full_text,
+        isDiscussion: article.discussion_url !== null,
       });
     }
   } else {
@@ -140,6 +141,7 @@ export async function processQueueMessage(
         title: article.title,
         author: article.author,
         fullText: article.full_text as string,
+        isDiscussion: article.discussion_url !== null,
         requestTags: article.tags,
         priorViolations,
         addedVia: article.added_via,

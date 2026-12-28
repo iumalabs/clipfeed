@@ -10,6 +10,7 @@ export const BACKUP_COLUMNS = [
   "summary_en",
   "summary_json",
   "summary_model",
+  "discussion_url",
   "tags",
   "status",
   "archived",

@@ -61,6 +61,7 @@ export const ARTICLE_LIST_ITEM_KEYS = keysOf<ArticleListItem>()(
     "processing_started_at",
     "faithfulness_enforced_at",
     "summary_model",
+    "discussion_url",
   ] as const,
 );
 
@@ -98,6 +99,7 @@ export const PUBLIC_ARTICLE_KEYS = keysOf<PublicArticle>()(
     "image_height",
     "processing_started_at",
     "summary_model",
+    "discussion_url",
     "has_error",
   ] as const,
 );

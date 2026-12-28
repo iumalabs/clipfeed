@@ -418,6 +418,21 @@ source's own domain) — one call for the whole curation picture, no separate lo
 is taste, not a signal: nothing in this feature ever auto-modifies `curation.json`/`blocklist.json`
 — only the owner, editing the files in their fork, changes manual policy.
 
+## Unreadable pages: the Hacker News discussion
+
+Some pages the agent picks cannot be read: the site refuses the request (any 4xx answer), or the
+page has less text than `MIN_EXTRACTED_CHARS`. If the page has a Hacker News discussion with at
+least 20 comments, the summary is written from that discussion instead (`pipeline/discussion.ts`).
+The TL;DR says so, the card footer links to the discussion, and `articles.discussion_url` stores its
+address. Commenters are not named.
+
+- The discussion is found by the page's address through the Algolia Hacker News search, so it works
+  for articles from any source. Only articles the agent picked are looked up. A link saved by the
+  owner is never sent to that service.
+- An outage (5xx, timeout) does not use the discussion, because a later retry can read the page.
+- A host whose article was summarized from a discussion gets no auto-block signal for it.
+- Without a large enough discussion the article fails as before.
+
 ## Self-healing failures
 
 Every 'failed' article is classified into one of four healing strategies the moment it fails (see

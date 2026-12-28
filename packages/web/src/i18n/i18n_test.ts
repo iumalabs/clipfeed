@@ -86,3 +86,9 @@ Deno.test("summaryPrefix: names no model when it is not known", () => {
   assertEquals(summaryPrefix(dictionaries.ru, null), "Пересказ по статье");
   assertEquals(summaryPrefix(dictionaries.en, null), "Summary from");
 });
+
+Deno.test("summaryPrefix: says when the summary comes from the discussion", () => {
+  const { ru, en } = dictionaries;
+  assertEquals(summaryPrefix(ru, "openai/gpt-6-luna", true), "Пересказ Luna по обсуждению на");
+  assertEquals(summaryPrefix(en, null, true), "Summary of the discussion on");
+});

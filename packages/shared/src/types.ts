@@ -171,6 +171,9 @@ export interface Article {
   // The model that wrote the current summary, e.g. "openai/gpt-6-luna". Null
   // for a row summarized before this column existed (migration 0014).
   summary_model: string | null;
+  // The Hacker News discussion the summary was written from when the page
+  // itself could not be read. Null when the page was read.
+  discussion_url: string | null;
 }
 
 export type ArticleListItem = Omit<Article, "full_text">;

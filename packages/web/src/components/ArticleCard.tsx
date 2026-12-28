@@ -603,7 +603,15 @@ export function ArticleCard(props: ArticleCardProps) {
           </div>
           <div class="card-footer">
             <p class="card-footer-text">
-              {summaryPrefix(dict, article.summary_model)}{" "}
+              {summaryPrefix(dict, article.summary_model, article.discussion_url !== null)}{" "}
+              {article.discussion_url && (
+                <>
+                  <a href={article.discussion_url} target="_blank" rel="noopener">Hacker News</a> ·
+                  {" "}
+                  {dict.originalArticlePrefix}
+                  {" "}
+                </>
+              )}
               <a href={article.url} target="_blank" rel="noopener">{source ?? article.url}</a> ·
               {" "}
               {dict.summaryAddedVia} {viaLabel(dict, article.added_via)}

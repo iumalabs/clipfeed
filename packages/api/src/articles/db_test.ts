@@ -51,6 +51,7 @@ import type { Article, ArticleListItem } from "@clipfeed/shared/types";
 // LIST_COLUMNS omission fails this test rather than silently degrading.
 const sampleListItem: ArticleListItem = {
   summary_model: "openai/gpt-6-luna",
+  discussion_url: null,
   id: "a1",
   url: "https://example.com/a1",
   canonical_url: null,
@@ -1526,6 +1527,7 @@ Deno.test("getArticlesByIds: an empty id list returns an empty array without que
 Deno.test("toPublicArticle: strips faithfulness_json and faithfulness_verdict", () => {
   const article: Article = {
     summary_model: "openai/gpt-6-luna",
+    discussion_url: null,
     id: "a1",
     url: "https://example.com/a1",
     canonical_url: null,
@@ -1571,6 +1573,7 @@ Deno.test("toPublicArticle: strips faithfulness_json and faithfulness_verdict", 
 Deno.test("toPublicListItem: strips faithfulness_json and faithfulness_verdict", () => {
   const item: ArticleListItem = {
     summary_model: "openai/gpt-6-luna",
+    discussion_url: null,
     id: "a2",
     url: "https://example.com/a2",
     canonical_url: null,

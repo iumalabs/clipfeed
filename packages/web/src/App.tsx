@@ -849,6 +849,7 @@ export function App() {
           processing_started_at: null,
           faithfulness_enforced_at: null,
           summary_model: null,
+          discussion_url: null,
         },
         ...current,
       ]);

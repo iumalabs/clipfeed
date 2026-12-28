@@ -1,9 +1,10 @@
 import "../env.d.ts";
 import type { FaithfulnessJson, FaithfulnessVerdict, SummaryJson } from "@clipfeed/shared/types";
-import { type FetchedPage, safeFetchPage } from "./ssrf.ts";
+import { type FetchedPage, safeFetchPage, SsrfError } from "./ssrf.ts";
 import { extractPdf, pdfFileUrl } from "./pdf.ts";
 import { extractArticle } from "./extract.ts";
 import { appendFollowingPages } from "./multi-page.ts";
+import { findDiscussion } from "./discussion.ts";
 import { classifyArticleContent } from "./article-classifier.ts";
 import { type BuyingGuideSignals, detectBuyingGuideSignals } from "./buying-guide-signals.ts";
 import {
@@ -105,12 +106,13 @@ function runSummarization(
   env: Env,
   title: string,
   text: string,
+  isDiscussion: boolean,
   priorViolations?: string,
   priorViolationsKind: PriorViolationsKind = "content",
 ) {
   return generateSummary(
     env,
-    { title, text, priorViolations, priorViolationsKind },
+    { title, text, isDiscussion, priorViolations, priorViolationsKind },
     createSummaryBudget(env),
   );
 }
@@ -225,6 +227,7 @@ async function runFaithfulnessStage(
   id: string,
   title: string,
   text: string,
+  isDiscussion: boolean,
   summary: SummaryJson,
   addedVia: string,
   alreadyEnforced: boolean,
@@ -295,6 +298,7 @@ async function runFaithfulnessStage(
     env,
     title,
     text,
+    isDiscussion,
     violations,
     "faithfulness",
   );
@@ -481,9 +485,14 @@ export async function runArticlePipeline(env: Env, input: PipelineInput): Promis
   let stage = "fetch";
   try {
     const fetchStart = performance.now();
+    let refusal: unknown = null;
     const page: FetchedPage = typeof input.html === "string"
       ? { kind: "html", html: input.html }
-      : await safeFetchPage(pdfFileUrl(input.url));
+      : await safeFetchPage(pdfFileUrl(input.url)).catch((err) => {
+        if (!isPageRefusal(err)) throw err;
+        refusal = err;
+        return { kind: "html", html: "" };
+      });
     const html = page.kind === "html" ? page.html : "";
     const pageBytes = page.kind === "html" ? byteLength(html) : page.bytes.byteLength;
     logStage(input.id, stage, fetchStart, { kind: page.kind, html_bytes: pageBytes });
@@ -495,7 +504,6 @@ export async function runArticlePipeline(env: Env, input: PipelineInput): Promis
       : await extractPdf(env.AI as Ai & MarkdownConverter, page.bytes, input.requestTitle);
     const { textContent, pages } = await appendFollowingPages(firstPage, input.url);
     const extracted = { ...firstPage, textContent };
-    const title = extracted.title ?? input.requestTitle ?? input.url;
     logStage(input.id, stage, extractStart, {
       html_bytes: pageBytes,
       text_chars: extracted.textContent.length,
@@ -503,7 +511,23 @@ export async function runArticlePipeline(env: Env, input: PipelineInput): Promis
     });
 
     const minExtractedChars = parseMinExtractedChars(env.MIN_EXTRACTED_CHARS);
-    if (extracted.textContent.length < minExtractedChars) {
+    // Only for articles the agent picked: a link the owner saved is not sent to
+    // another service.
+    const discussion = extracted.textContent.length < minExtractedChars &&
+        input.addedVia === "agent"
+      ? await findDiscussion(input.url)
+      : null;
+    if (discussion) {
+      console.log(JSON.stringify({
+        event: "discussion_used",
+        id: input.id,
+        discussion_url: discussion.url,
+        text_chars: discussion.text.length,
+      }));
+    } else if (refusal) {
+      stage = "fetch";
+      throw refusal;
+    } else if (extracted.textContent.length < minExtractedChars) {
       const insufficientTextReason =
         `extraction: insufficient text (${extracted.textContent.length} chars)`;
       await markArticleFailed(env.DB, input.id, insufficientTextReason);
@@ -522,20 +546,26 @@ export async function runArticlePipeline(env: Env, input: PipelineInput): Promis
     // never reaches summarize() and burns tokens producing a hollow "no
     // content to summarize" result from it.
     const contentClassification = classifyArticleContent(extracted);
-    if (contentClassification.isNonArticle) {
+    if (!discussion && contentClassification.isNonArticle) {
       const notNewsReason = `extraction: not a news article (${contentClassification.reason})`;
       await markArticleFailed(env.DB, input.id, notNewsReason);
       await recordAutoBlockAgentSignal(env, input.url, notNewsReason);
       return;
     }
 
-    const text = extracted.textContent;
+    // The title of an unreadable page can be that of a bot check.
+    const title = discussion
+      ? input.requestTitle ?? discussion.title
+      : extracted.title ?? input.requestTitle ?? input.url;
+    const text = discussion?.text ?? extracted.textContent;
+    const isDiscussion = discussion !== null;
     stage = "summarize";
     const summarizeStart = performance.now();
     const { summary, model, runId } = await runSummarization(
       env,
       title,
       text,
+      isDiscussion,
       input.priorViolations,
     );
     logStage(input.id, stage, summarizeStart, {
@@ -566,6 +596,7 @@ export async function runArticlePipeline(env: Env, input: PipelineInput): Promis
       input.id,
       title,
       text,
+      isDiscussion,
       summary,
       input.addedVia,
       input.alreadyEnforced,
@@ -577,7 +608,8 @@ export async function runArticlePipeline(env: Env, input: PipelineInput): Promis
     await markArticleReady(env.DB, input.id, {
       full_text: text,
       title,
-      author: extracted.byline,
+      author: discussion ? null : extracted.byline,
+      discussion_url: discussion?.url ?? null,
       lang_original: faithfulness.summary.lang_original,
       summary_ru: renderSummaryMarkdown(
         faithfulness.summary.tldr_ru,
@@ -607,7 +639,7 @@ export async function runArticlePipeline(env: Env, input: PipelineInput): Promis
       source: input.source,
       addedAt: input.addedAt,
     });
-    if (page.kind === "html") await runImageStage(env, input.id, html, input.url);
+    if (page.kind === "html" && html) await runImageStage(env, input.id, html, input.url);
     await runImmediatePublishStage(env, input.id, input.addedVia);
   } catch (err) {
     const reason = await markPipelineFailure(env, input.id, stage, err);
@@ -618,6 +650,11 @@ export async function runArticlePipeline(env: Env, input: PipelineInput): Promis
     // unconditionally for any other classification just writes nothing.
     await recordAutoBlockAgentSignal(env, input.url, reason);
   }
+}
+
+// The site answered, but not with the page: a refusal, a login wall, a rate limit.
+function isPageRefusal(err: unknown): boolean {
+  return err instanceof SsrfError && /upstream responded 4\d\d/.test(err.message);
 }
 
 // Task 33 §7.1: scores one classified failure against the URL's host (see
@@ -654,6 +691,8 @@ export interface ResummarizeInput {
   addedAt: string;
   // See PipelineInput.alreadyEnforced.
   alreadyEnforced: boolean;
+  // fullText is a discussion of the page, not the page itself.
+  isDiscussion: boolean;
 }
 
 // Re-runs ONLY the summarize -> persist stages against already-stored
@@ -672,6 +711,7 @@ export async function runResummarization(env: Env, input: ResummarizeInput): Pro
       env,
       input.title,
       text,
+      input.isDiscussion,
       input.priorViolations,
     );
     logStage(input.id, stage, summarizeStart, {
@@ -701,6 +741,7 @@ export async function runResummarization(env: Env, input: ResummarizeInput): Pro
       input.id,
       input.title,
       text,
+      input.isDiscussion,
       summary,
       input.addedVia,
       input.alreadyEnforced,
@@ -747,6 +788,7 @@ export interface EnglishTranslationInput {
   id: string;
   title: string;
   fullText: string;
+  isDiscussion: boolean;
 }
 
 // Task 35 Part A §3: generates and merges ONLY the EN summary fields for
@@ -766,7 +808,7 @@ export async function runEnglishTranslation(
   try {
     const { summary: fields, model, runId } = await generateEnglishSummary(
       env,
-      { title: input.title, text: input.fullText },
+      { title: input.title, text: input.fullText, isDiscussion: input.isDiscussion },
       createSummaryBudget(env),
     );
     await mergeEnglishFields(
