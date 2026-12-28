@@ -377,6 +377,24 @@ export function deriveSummarySpec(
 // no explicit targetTotalChars is passed (existing call sites, tests) —
 // keeps them working unchanged at the same default the [vars] fallback
 // uses.
+// A long article gets a longer body: a quarter of its text, between the owner's
+// target and three times that. Shorter texts keep the target itself, because
+// asking for more would only make the model pad. The TL;DR does not grow.
+const BODY_SHARE_OF_TEXT = 0.25;
+const MAX_BODY_GROWTH = 3;
+
+export function deriveArticleSpec(targetTotalChars: number, textChars: number): SummarySpec {
+  const grown = Math.min(
+    Math.round(textChars * BODY_SHARE_OF_TEXT),
+    targetTotalChars * MAX_BODY_GROWTH,
+  );
+  const bodyTarget = Math.min(MAX_SUMMARY_BODY_TARGET_CHARS, Math.max(targetTotalChars, grown));
+  return {
+    ...deriveSummarySpec(bodyTarget, "strict"),
+    minTldrChars: deriveSummarySpec(targetTotalChars, "strict").minTldrChars,
+  };
+}
+
 export const DEFAULT_STRICT_SPEC = deriveSummarySpec(DEFAULT_SUMMARY_BODY_TARGET_CHARS, "strict");
 export const DEFAULT_RELAXED_SPEC = deriveSummarySpec(
   DEFAULT_SUMMARY_BODY_TARGET_CHARS,

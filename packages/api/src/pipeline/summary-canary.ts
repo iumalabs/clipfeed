@@ -10,7 +10,7 @@ import {
   buildSystemPrompt,
   buildUserMessage,
   correctiveValidationMessage,
-  deriveSummarySpec,
+  deriveArticleSpec,
   type EnglishFields,
   MAX_TRUNCATION_RETRY_TOKENS,
   parseEnglishJsonWithDiagnostics,
@@ -155,9 +155,9 @@ export function generateSummary(
   article: Article,
   budget: SummaryBudget,
 ): Promise<{ summary: SummaryJson; model: string; runId: string }> {
-  const spec = deriveSummarySpec(
+  const spec = deriveArticleSpec(
     parseSummaryBodyTargetChars(env.SUMMARY_BODY_TARGET_CHARS),
-    "strict",
+    article.text.length,
   );
   return generateWithFallback(
     env,
@@ -184,9 +184,9 @@ export function generateEnglishSummary(
   article: Article,
   budget: SummaryBudget,
 ): Promise<{ summary: EnglishFields; model: string; runId: string }> {
-  const spec = deriveSummarySpec(
+  const spec = deriveArticleSpec(
     parseSummaryBodyTargetChars(env.SUMMARY_BODY_TARGET_CHARS),
-    "strict",
+    article.text.length,
   );
   return generateWithFallback(
     env,
