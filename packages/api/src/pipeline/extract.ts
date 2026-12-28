@@ -155,9 +155,13 @@ function keepContentColumn(document: Document): void {
 }
 
 // Lists of links to other posts can sit inside the content column. On a short
-// post Readability keeps them as article text (simonwillison.net).
+// post Readability keeps them as article text (simonwillison.net, and the
+// pagination and "Related Articles" below a phoronix.com page).
+const OTHER_POST_LISTS =
+  ".recent-articles, article.full > .content ~ *, article.full ~ .article-box";
+
 function removeOtherPostLists(document: Document): void {
-  for (const list of Array.from(document.querySelectorAll(".recent-articles"))) {
+  for (const list of Array.from(document.querySelectorAll(OTHER_POST_LISTS))) {
     list.remove();
   }
 }

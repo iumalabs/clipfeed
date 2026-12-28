@@ -256,3 +256,17 @@ Deno.test("extractArticle: prefers rel=next and ignores unrelated link titles", 
   assertEquals(extractArticle(page("")).nextPageHref, null);
   assertEquals(extractArticle(page(`<link rel="next" href="/a/2">`)).nextPageHref, "/a/2");
 });
+
+Deno.test("extractArticle: a short Phoronix page has no pagination or related headlines", () => {
+  const html = `<html><body><article class="full"><h1>Review</h1>` +
+    `<div class="content"><p>There were some small gains with the new compiler.</p></div>` +
+    `<div><a href="/review/x/3" title="Go To Next Page">Next Page</a></div></article>` +
+    `<div class="article-box"><header>Related Articles</header>` +
+    `<div class="node"><a href="/review/y">Another review of something else entirely</a></div>` +
+    `</div></body></html>`;
+  const article = extractArticle(html);
+  assertStringIncludes(article.textContent, "some small gains");
+  assertEquals(article.textContent.includes("Next Page"), false);
+  assertEquals(article.textContent.includes("Another review"), false);
+  assertEquals(article.nextPageHref, "/review/x/3");
+});
