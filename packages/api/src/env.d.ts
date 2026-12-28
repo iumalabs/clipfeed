@@ -262,8 +262,8 @@ declare global {
     // AGENT_HOUR_UTC/DIGEST_HOUR_UTC's empty-disables-the-job convention —
     // PUBLISH_ENABLED is the actual on/off switch here). PUBLISH_ENABLED
     // defaults to "true"; only the literal "false" turns the drip off.
-    // Task 37: the drip now selects only today's (current UTC day's)
-    // articles — see telegram-publish.ts's utcDayStartIso — and
+    // The drip selects only articles added in the last 24 hours — see
+    // telegram-publish.ts's publishCutoffIso — and
     // PUBLISH_MAX_PER_DAY (default 20, [vars] string) caps how many of those
     // general-stream articles are actually sent per UTC day, as a flood guard
     // against the scraping agent producing more than one batch in a day (see

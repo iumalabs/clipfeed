@@ -131,8 +131,8 @@
 # admin (e.g. "@your_channel" or a "-100..." numeric id). PUBLISH_START_
 # HOUR_UTC/PUBLISH_END_HOUR_UTC (defaults 4/18) bound the daily publish
 # window in UTC; PUBLISH_ENABLED (default "true") is the on/off switch —
-# only the literal "false" disables it. The drip only ever selects the
-# current UTC day's articles; PUBLISH_MAX_PER_DAY (default 20) caps how many
+# only the literal "false" disables it. The drip only ever selects
+# articles added in the last 24 hours; PUBLISH_MAX_PER_DAY (default 20) caps how many
 # general-stream articles are actually sent per UTC day, as a flood guard
 # against the scraping agent producing more than one batch in a day.
 # PUBLISH_SECURITY_MAX_PER_DAY (default 15, 0 disables) is the independent

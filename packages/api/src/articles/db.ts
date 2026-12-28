@@ -1467,8 +1467,8 @@ const SECURITY_STREAM_SQL =
   `(COALESCE(tags, '') LIKE '%"${SECURITY_ALERT_TAG}"%' AND COALESCE(tags, '') LIKE '%"thehackernews"%')`;
 
 // Oldest un-drip-published 'ready' article, non-archived, added within the
-// given window (today's UTC calendar day — see telegram-publish.ts's
-// utcDayStartIso). ORDER BY added_at ASC with a small LIMIT rather than a
+// given window (the last 24 hours — see telegram-publish.ts's
+// publishCutoffIso). ORDER BY added_at ASC with a small LIMIT rather than a
 // bare LIMIT 1: a row with unparseable summary_json (shouldn't happen, see
 // listRecentReadyArticles) is skipped in favor of the next-oldest instead
 // of stalling the whole drip queue behind one bad row.
@@ -1588,7 +1588,7 @@ export async function markTelegramPublished(
 }
 
 // Task 37 §2: sentinel value for `telegram_published_at` meaning "this
-// article aged out of the drip's today-only window and will never be
+// article aged out of the drip's 24-hour window and will never be
 // published" — distinct from a real ISO publish timestamp (see
 // markTelegramPublished above) but stored in the SAME column rather than a
 // new one, since both represent the identical underlying fact as far as
@@ -1602,9 +1602,8 @@ export const TELEGRAM_SKIPPED_STALE_MARKER = "skipped-stale";
 
 // Sweeps 'ready', non-archived, still-unhandled (telegram_published_at IS
 // NULL) rows added before `cutoffIso` into the skipped-stale state — called
-// once per enabled tick by telegram-publish.ts's runPublishJob, with "start
-// of the current UTC day" as the cutoff (Task 37: publish today's articles
-// only, never a growing backlog of yesterday's leftovers). Idempotent and
+// once per enabled tick by telegram-publish.ts's runPublishJob, with "24 hours
+// ago" as the cutoff (never a growing backlog of old leftovers). Idempotent and
 // loop-safe by construction: once a row's telegram_published_at is set (to
 // either this marker or a real publish timestamp), it can never match this
 // query's `IS NULL` clause again, so repeating the call with the same or a

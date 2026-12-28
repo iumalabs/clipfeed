@@ -140,15 +140,15 @@ crons = ["*/15 * * * *"]
 ```
 
 On every enabled tick (window or not — see below), ClipFeed first sweeps: any `ready`, non-archived,
-still-unpublished article added **before the current UTC day** is marked as skipped-stale rather
-than left to queue forever (Task 37 — see
-[Today-only selection and stale articles](#today-only-selection-and-stale-articles) below). Then, if
-the current UTC hour falls inside `[PUBLISH_START_HOUR_UTC, PUBLISH_END_HOUR_UTC)` and
-`PUBLISH_ENABLED` isn't the literal `"false"`, ClipFeed advances **one of two independent queues**.
-They take turns, so posts are spread evenly instead of arriving in pairs:
+still-unpublished article added **more than 24 hours ago** is marked as skipped-stale rather than
+left to queue forever (see
+[24-hour selection and stale articles](#24-hour-selection-and-stale-articles) below). Then, if the
+current UTC hour falls inside `[PUBLISH_START_HOUR_UTC, PUBLISH_END_HOUR_UTC)` and `PUBLISH_ENABLED`
+isn't the literal `"false"`, ClipFeed advances **one of two independent queues**. They take turns,
+so posts are spread evenly instead of arriving in pairs:
 
 - the **general queue** goes at `:00` and `:30`. It picks the oldest `ready`, non-archived,
-  not-yet-published article added **on the current UTC day** that belongs to neither the security
+  not-yet-published article added **in the last 24 hours** that belongs to neither the security
   queue nor the Hacker News feed (`hn` tag), up to `PUBLISH_MAX_PER_DAY` sends;
 - the **security queue** goes at `:15` and `:45`. It picks the oldest such article found by the
   [security stream](#security-stream-the-hacker-news), up to `PUBLISH_SECURITY_MAX_PER_DAY` sends,
@@ -213,20 +213,18 @@ cap); only `manual` gets the immediate, uncapped post. If Telegram isn't configu
 normal — a missing/misbehaving Telegram integration never blocks or fails an otherwise-successful
 add.
 
-## Today-only selection and stale articles
+## 24-hour selection and stale articles
 
-Task 37: the drip selects only articles added on the **current UTC calendar day** — not a rolling
-window. Each stream's `PUBLISH_MAX_PER_DAY` / `PUBLISH_SECURITY_MAX_PER_DAY` posts/day cap (see
-below) is enough for a full day's picks of that stream to fit inside "today", so freshness beats
-completeness. An article that doesn't get posted before the day ends is **not** carried over and
-published later — it stays visible in the feed like any other article, it just never goes out over
-Telegram. To stop the job re-scanning a growing backlog of old candidates on every tick, any such
-article is marked with a sentinel value in its existing `telegram_published_at` column (distinct
-from a real publish timestamp, but every reader of that column only ever checks NULL vs. NOT NULL,
-never parses it as a date — so reusing the column avoids a migration) the first tick after its day
-has passed, logged as `publish_skipped_stale
-{count}`. This sweep is idempotent: once marked, a row
-can never be reconsidered, so there's no re-looping.
+The drip selects only articles added in the **last 24 hours**, oldest first. The window spans
+midnight on purpose: the evening agent run (17:00 UTC with the stock config) ends shortly before the
+publish window closes, so most of its articles are posted the next morning. The caps below still
+apply, so on busy days some articles are never posted.
+
+An article that isn't posted within 24 hours stays visible in the feed; it just never goes out over
+Telegram. To stop the job re-scanning old candidates, it is marked with a sentinel value in its
+`telegram_published_at` column (readers only check NULL vs. NOT NULL, never parse it as a date) on
+the first tick after that, logged as `publish_skipped_stale`. Once marked, an article is never
+reconsidered.
 
 ## Daily post cap
 

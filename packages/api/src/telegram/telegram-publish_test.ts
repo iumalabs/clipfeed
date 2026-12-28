@@ -9,10 +9,10 @@ import {
   MAX_PHOTO_BYTES,
   photoDimensionsWithinLimits,
   publishArticleNow,
+  publishCutoffIso,
   publishNextArticle,
   publishStreamForTick,
   runPublishJob,
-  utcDayStartIso,
 } from "./telegram-publish.ts";
 import type { TelegramConfig } from "./telegram-client.ts";
 import { FakeD1 } from "../testing/fake_d1.ts";
@@ -60,16 +60,12 @@ Deno.test("isPublishEnabled: only the literal 'false' disables it", () => {
   assertEquals(isPublishEnabled("nope"), true);
 });
 
-// --- utcDayStartIso ---
+// --- publishCutoffIso ---
 
-Deno.test("utcDayStartIso: returns midnight UTC of the given instant's own calendar day", () => {
+Deno.test("publishCutoffIso: returns the instant 24 hours earlier", () => {
   assertEquals(
-    utcDayStartIso(new Date("2026-01-02T10:30:00.000Z").getTime()),
-    "2026-01-02T00:00:00.000Z",
-  );
-  assertEquals(
-    utcDayStartIso(new Date("2026-01-02T00:00:00.001Z").getTime()),
-    "2026-01-02T00:00:00.000Z",
+    publishCutoffIso(new Date("2026-01-02T10:30:00.000Z").getTime()),
+    "2026-01-01T10:30:00.000Z",
   );
 });
 
@@ -244,7 +240,7 @@ function insertReadyArticle(
 const NOW_MS = new Date("2026-01-02T10:00:00.000Z").getTime();
 const TODAY_EARLY = "2026-01-02T01:00:00.000Z";
 const TODAY_LATE = "2026-01-02T05:00:00.000Z";
-const YESTERDAY = "2026-01-01T23:00:00.000Z";
+const TWO_DAYS_AGO = "2025-12-31T23:00:00.000Z";
 
 Deno.test("publishNextArticle: empty queue -> 'empty', no Telegram call", async () => {
   const stub = stubTelegramFetch();
@@ -644,11 +640,30 @@ Deno.test("publishNextArticle: an archived article is never picked", async () =>
   }
 });
 
-Deno.test("publishNextArticle: an article added on a previous UTC day is never picked (today-only selection, Task 37)", async () => {
+Deno.test("publishNextArticle: an evening article is posted the next morning, before newer ones", async () => {
   const stub = stubTelegramFetch();
   try {
     const db = new FakeD1();
-    insertReadyArticle(db, { id: "yesterday", added_at: YESTERDAY });
+    insertReadyArticle(db, { id: "morning", added_at: "2026-01-02T05:00:00.000Z" });
+    insertReadyArticle(db, { id: "evening", added_at: "2026-01-01T17:00:00.000Z" });
+    const env = makeEnv({ DB: db as unknown as D1Database });
+
+    const nowMs = new Date("2026-01-02T06:00:00.000Z").getTime();
+    const outcome = await publishNextArticle(env, CONFIG, nowMs);
+    assertEquals(outcome, { kind: "published", articleId: "evening" });
+  } finally {
+    stub.restore();
+  }
+});
+
+Deno.test("publishNextArticle: an article older than 24 hours is never picked", async () => {
+  const stub = stubTelegramFetch();
+  try {
+    const db = new FakeD1();
+    insertReadyArticle(db, {
+      id: "old",
+      added_at: new Date(NOW_MS - 24 * 60 * 60 * 1000 - 1).toISOString(),
+    });
     const env = makeEnv({ DB: db as unknown as D1Database });
 
     const outcome = await publishNextArticle(env, CONFIG, NOW_MS);
@@ -1040,12 +1055,12 @@ Deno.test("runPublishJob: a Telegram send failure is swallowed (never throws), a
 
 // --- Stale-article sweep (Task 37 §2) ---
 
-Deno.test("runPublishJob: sweeps yesterday-and-older unpublished articles into skipped-stale on every enabled tick, even outside the publish window", async () => {
+Deno.test("runPublishJob: sweeps unpublished articles older than 24 hours into skipped-stale on every enabled tick, even outside the publish window", async () => {
   const stub = stubTelegramFetch();
   try {
     const nowMs = new Date("2026-01-02T02:00:00.000Z").getTime(); // before default 4am start
     const db = new FakeD1();
-    insertReadyArticle(db, { id: "stale", added_at: YESTERDAY });
+    insertReadyArticle(db, { id: "stale", added_at: TWO_DAYS_AGO });
     const env = makeEnv({
       DB: db as unknown as D1Database,
       TELEGRAM_BOT_TOKEN: "t",
@@ -1068,7 +1083,7 @@ Deno.test("runPublishJob: the stale sweep does not run when PUBLISH_ENABLED is '
   const stub = stubTelegramFetch();
   try {
     const db = new FakeD1();
-    insertReadyArticle(db, { id: "stale", added_at: YESTERDAY });
+    insertReadyArticle(db, { id: "stale", added_at: TWO_DAYS_AGO });
     const env = makeEnv({
       DB: db as unknown as D1Database,
       TELEGRAM_BOT_TOKEN: "t",
@@ -1091,7 +1106,7 @@ Deno.test("runPublishJob: sweeping twice is idempotent — the second tick doesn
   try {
     const nowMs = new Date("2026-01-02T02:00:00.000Z").getTime();
     const db = new FakeD1();
-    insertReadyArticle(db, { id: "stale", added_at: YESTERDAY });
+    insertReadyArticle(db, { id: "stale", added_at: TWO_DAYS_AGO });
     const env = makeEnv({
       DB: db as unknown as D1Database,
       TELEGRAM_BOT_TOKEN: "t",
@@ -1112,7 +1127,7 @@ Deno.test("runPublishJob: sweeping twice is idempotent — the second tick doesn
 
 // --- publishArticleNow (Task 66: immediate publish for manually-added articles) ---
 
-Deno.test("publishArticleNow: publishes the named article regardless of added_at (bypasses the drip's today-only/oldest-first selection)", async () => {
+Deno.test("publishArticleNow: publishes the named article regardless of added_at (bypasses the drip's 24-hour/oldest-first selection)", async () => {
   const stub = stubTelegramFetch();
   try {
     const db = new FakeD1();

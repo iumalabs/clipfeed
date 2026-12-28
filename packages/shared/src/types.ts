@@ -121,7 +121,7 @@ export interface Article {
   // advances past it instead of retrying the same skip forever. Task 37:
   // may also hold db.ts's TELEGRAM_SKIPPED_STALE_MARKER sentinel string
   // instead of a real ISO timestamp, for an article that aged out of the
-  // drip's today-only window and will never be published — every reader of
+  // drip's 24-hour window and will never be published — every reader of
   // this field only ever checks NULL vs. NOT NULL, never parses it as a
   // Date, so the sentinel is safe here.
   telegram_published_at: string | null;
