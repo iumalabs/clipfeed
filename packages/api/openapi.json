@@ -221,7 +221,7 @@
           "embedded_at": { "type": ["string", "null"], "format": "date-time" },
           "telegram_published_at": {
             "type": ["string", "null"],
-            "description": "An ISO publish timestamp, the sentinel string \"skipped-stale\" (this article aged out of the drip's today-only publish window), or null (not yet published)."
+            "description": "An ISO publish timestamp, the sentinel string \"skipped-stale\" (this article aged out of the drip's 24-hour publish window), or null (not yet published)."
           },
           "en_generated_at": { "type": ["string", "null"], "format": "date-time" },
           "image_key": {

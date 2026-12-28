@@ -96,14 +96,14 @@ async function loadPublishablePhoto(
   }
 }
 
-// Task 37: publish ONLY today's articles. The drip used to draw from a
-// rolling 48h window, which meant a quiet stretch let yesterday's leftovers
-// crowd out today's picks before the reader ever saw them. Owner decision:
-// freshness beats completeness — 20 posts/day is already more than enough
-// for a full day's picks to fit inside "today", so there's no need for a
-// wider window at all.
-export function utcDayStartIso(nowMs: number): string {
-  return `${new Date(nowMs).toISOString().slice(0, 10)}T00:00:00.000Z`;
+// The drip publishes only articles added in the last 24 hours: freshness beats
+// completeness, so old leftovers never crowd out new picks. It must span
+// midnight, because the evening agent run ends about an hour before the publish
+// window closes and its articles go out the next morning.
+const PUBLISH_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+export function publishCutoffIso(nowMs: number): string {
+  return new Date(nowMs - PUBLISH_MAX_AGE_MS).toISOString();
 }
 
 // [vars] strings parsed defensively, same pattern as the rest of this
@@ -348,8 +348,8 @@ export function publishStreamForTick(nowMs: number): PublishStream {
 }
 
 // Whether polling The Hacker News can lead to a post right now. Outside the
-// window articles are left in the feed on purpose: selection is limited to
-// articles added today, so one saved in the evening would expire unsent.
+// window articles are left in the feed on purpose: they are picked up when it
+// opens, so saving them earlier would only use up their 24 hours.
 export function isSecurityStreamActive(env: Env, nowMs: number): boolean {
   return readTelegramConfig(env) !== null && isPublishEnabled(env.PUBLISH_ENABLED) &&
     parsePublishSecurityMaxPerDay(env.PUBLISH_SECURITY_MAX_PER_DAY) > 0 &&
@@ -361,7 +361,7 @@ export function isSecurityStreamActive(env: Env, nowMs: number): boolean {
 }
 
 // The drip queue's own "advance by one" step — looks up whichever ready,
-// unpublished, today-added article is oldest in the requested stream, then
+// unpublished article of the last 24 hours is oldest in the requested stream, then
 // delegates to publishCandidate above. Used by BOTH the cron job (one stream
 // per tick, gated by window/enabled, see runPublishJob below) and the
 // owner-only /publish command (which forces the general stream immediately,
@@ -372,7 +372,7 @@ export async function publishNextArticle(
   nowMs: number = Date.now(),
   stream: PublishStream = "general",
 ): Promise<PublishOutcome> {
-  const since = utcDayStartIso(nowMs);
+  const since = publishCutoffIso(nowMs);
   const candidate = await getNextPublishCandidate(env.DB, since, stream);
   if (!candidate) return { kind: "empty" };
   return await publishCandidate(env, config, candidate, nowMs, stream);
@@ -415,13 +415,13 @@ export async function runPublishJob(env: Env, nowMs: number = Date.now()): Promi
   if (!config) return;
   if (!isPublishEnabled(env.PUBLISH_ENABLED)) return;
 
-  // Task 37 §2: sweep yesterday-and-older unpublished candidates out of the
+  // Task 37 §2: sweep unpublished candidates older than 24 hours out of the
   // queue on every enabled tick, regardless of the publish-hour window — this
   // is unrelated cleanup, not a publish attempt, so it shouldn't wait for the
   // window to open. Wrapped separately so a sweep failure can never prevent
   // the actual publish attempt below.
   try {
-    const cutoff = utcDayStartIso(nowMs);
+    const cutoff = publishCutoffIso(nowMs);
     const staleCount = await markStaleArticlesSkipped(env.DB, cutoff);
     if (staleCount > 0) {
       console.log(JSON.stringify({ event: "publish_skipped_stale", count: staleCount }));
