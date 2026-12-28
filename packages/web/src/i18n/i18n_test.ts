@@ -75,10 +75,10 @@ Deno.test("viaLabel: maps each added_via value per language", () => {
   assertEquals(viaLabel(dictionaries.en, "telegram"), "via telegram");
 });
 
-Deno.test("summaryPrefix: names the model family, falls back to the model id", () => {
+Deno.test("summaryPrefix: names the model, falls back to the model id", () => {
   const ru = (model: string | null) => summaryPrefix(dictionaries.ru, model);
   assertEquals(ru("openai/gpt-6-luna"), "Пересказ Luna по статье");
-  assertEquals(ru("anthropic/claude-haiku-5.5"), "Пересказ Claude по статье");
+  assertEquals(ru("anthropic/claude-haiku-5.5"), "Пересказ Haiku по статье");
   assertEquals(ru("@cf/meta/llama-4-scout"), "Пересказ llama-4-scout по статье");
 });
 

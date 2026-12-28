@@ -451,12 +451,12 @@ export function writeStoredLang(storage: Pick<Storage, "setItem">, lang: Lang): 
   storage.setItem(LANG_STORAGE_KEY, lang);
 }
 
-// "openai/gpt-6-luna" -> "Luna", "anthropic/claude-haiku-5.5" -> "Claude". Any
+// "openai/gpt-6-luna" -> "Luna", "anthropic/claude-haiku-5.5" -> "Haiku". Any
 // other model is shown by its id without the provider.
 function modelLabel(model: string | null | undefined): string | null {
   if (!model) return null;
-  if (/claude/i.test(model)) return "Claude";
   if (/luna/i.test(model)) return "Luna";
+  if (/haiku/i.test(model)) return "Haiku";
   return model.split("/").at(-1)!;
 }
 
