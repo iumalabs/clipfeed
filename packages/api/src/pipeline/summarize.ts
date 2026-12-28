@@ -412,6 +412,19 @@ export const DEFAULT_RELAXED_SPEC = deriveSummarySpec(
 // lazy, independently-generated call (see generateEnglishFields below,
 // POST /api/admin/articles/:id/translate) rather than being requested here
 // at all.
+// Shared by both languages: without it the model fills the body with details from
+// the start of a long article and misses its later sections or its conclusion.
+const COVERAGE_RULES =
+  `COVERAGE: the digest must carry the source's message and all of its main points. First read the
+source to the end and work out (1) the central message — what the author or the report wants the
+reader to take away — and (2) every main point, argument, finding or section that supports it. State
+the central message explicitly. Cover every main point, including those in the middle and at the end
+of the source, and give each one space in proportion to its weight there. Keep the author's reasoning
+and any important caveat or counterargument, not only the facts. When space runs short, drop a
+secondary figure or example, never a main point. If the source is a list of many separate items, name
+the most important ones and say briefly what the rest are about. The text you get may be cut off at
+the end: summarize what is there and never say that the source breaks off.`;
+
 export function buildSystemPrompt(spec: SummarySpec): string {
   return `You are an expert news editor writing digests for a busy technical reader who
 should not need to open the source at all. Your job is to make that true: pack in real detail —
@@ -429,6 +442,8 @@ TL;DR (tldr_ru): the hook, 2-4 sentences, at least ${spec.minTldrChars} characte
 thesis and the single most important supporting fact or number, directly — a reader who stops here
 must already know what happened and why it matters. Never a teaser ("this article discusses...",
 "узнайте почему..."), never meta commentary about the article itself — state the substance.
+
+${COVERAGE_RULES}
 
 BODY (body_ru): ${spec.minBodyParagraphs}-${spec.maxBodyParagraphs} self-contained prose
 paragraphs, forming a coherent, readable digest of the whole story: what happened, how/why it
@@ -518,6 +533,8 @@ teaser. Max 90 characters.
 
 TL;DR (tldr_en): the hook, 2-4 sentences, at least ${spec.minTldrChars} characters. State the core
 thesis and the single most important supporting fact or number, directly.
+
+${COVERAGE_RULES}
 
 BODY (body_en): ${spec.minBodyParagraphs}-${spec.maxBodyParagraphs} self-contained prose
 paragraphs, each between ${spec.minParagraphChars} and ${spec.softMaxParagraphChars} characters —
