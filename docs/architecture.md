@@ -252,6 +252,12 @@ publication. ClipFeed uses **Clef Flash** through the Workers AI binding with St
 - `FAITHFULNESS_JUDGE_MODEL` (default `@cf/cloudflare/clef-flash`) selects the judge. A chat model,
   such as `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, runs through AI Gateway.
 
+**Long articles:** the pipeline keeps up to 100,000 characters of an article. The judge's context is
+smaller, so it reads a source above 30,000 characters in overlapping parts of that size, up to four
+calls. A claim is supported if any part supports it. An answer about one part counts as unsupported
+if Clef Flash is less than 60% confident in it. If a part gets no usable answer, no verdict is
+recorded.
+
 **How it works:** the judge is given the numbered claims (the tldr + each bullet + each body
 paragraph — RU fields, since Task 35 made summarization Russian-only by default; see
 [Russian-first summaries](#russian-first-summaries--lazy-english) above) and the same extracted

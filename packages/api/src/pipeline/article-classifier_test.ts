@@ -189,3 +189,16 @@ Deno.test("classifyArticleContent: a 'Best X 2026' title alone (1 signal) does n
   });
   assertEquals(result.isNonArticle, false);
 });
+
+Deno.test("classifyArticleContent: markers far into a long text do not flag it", () => {
+  const markers = "Privacy policy. Terms of service. Contact us. All rights reserved.";
+  const textContent = "A long report. ".repeat(3_000);
+  assertEquals(
+    classifyArticleContent({ title: "Report", textContent: textContent + markers }).isNonArticle,
+    false,
+  );
+  assertEquals(
+    classifyArticleContent({ title: "Report", textContent: markers + textContent }).isNonArticle,
+    true,
+  );
+});

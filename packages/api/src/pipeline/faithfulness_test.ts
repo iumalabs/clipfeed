@@ -8,12 +8,15 @@ import {
   buildFaithfulnessRetryViolations,
   CLEF_FLASH_JUDGE_MODEL,
   incrementFaithfulnessCallCounter,
+  JUDGE_PART_CHARS,
+  mergeJudgeResponses,
   parseFaithfulnessCheckEnabled,
   parseFaithfulnessEnforceEnabled,
   parseJudgeResponse,
   readFaithfulnessCallCount,
   resolveFaithfulnessJudgeModel,
   runFaithfulnessCheck,
+  splitJudgeSource,
   tryRepairUnfaithfulBullets,
 } from "./faithfulness.ts";
 
@@ -603,4 +606,98 @@ Deno.test("buildFaithfulnessRetryViolations: all supported -> undefined (nothing
 Deno.test("buildFaithfulnessRetryViolations: unparseable {error} judge json -> undefined", () => {
   const violations = buildFaithfulnessRetryViolations(SUMMARY, { error: "judge unparseable" });
   assertEquals(violations, undefined);
+});
+
+// --- long sources are judged in parts ---
+
+Deno.test("splitJudgeSource: a source within the limit stays whole", () => {
+  const source = "x".repeat(JUDGE_PART_CHARS);
+  assertEquals(splitJudgeSource(source), [source]);
+  assertEquals(splitJudgeSource(""), [""]);
+});
+
+Deno.test("splitJudgeSource: overlapping full-sized parts cover the whole source", () => {
+  for (const length of [JUDGE_PART_CHARS + 1, 59_000, 59_001, 100_000]) {
+    const source = Array.from({ length: length / 5 + 1 }, (_, i) => String(i).padStart(5, "0"))
+      .join("").slice(0, length);
+    const parts = splitJudgeSource(source);
+    let covered = 0;
+    for (const part of parts) {
+      assertEquals(part.length, JUDGE_PART_CHARS);
+      const start = source.indexOf(part);
+      assert(start <= covered);
+      covered = start + part.length;
+    }
+    assertEquals(covered, length);
+    assert(parts.length <= 4);
+  }
+});
+
+Deno.test("mergeJudgeResponses: support wins, then contradiction, then unsupported", () => {
+  const response = (...verdicts: ("supported" | "unsupported" | "contradicted")[]) => ({
+    claims: verdicts.map((verdict, k) => ({ i: k + 1, verdict, evidence: "" })),
+    notes: "",
+  });
+  const merged = mergeJudgeResponses([
+    response("unsupported", "contradicted", "unsupported", "unsupported"),
+    response("supported", "supported", "contradicted", "unsupported"),
+  ]);
+  assertEquals(merged.claims.map((c) => c.verdict), [
+    "supported",
+    "supported",
+    "contradicted",
+    "unsupported",
+  ]);
+});
+
+const LONG_SOURCE = "a".repeat(40_000) + " THE END";
+const LONG_SUMMARY = {
+  tldr_ru: "Вывод из конца статьи.",
+  bullets_ru: [],
+  body_ru: "",
+} as unknown as SummaryJson;
+
+function clefAi(answer: (state: string) => string | null): Ai {
+  return {
+    run: (_model: string, input: { state: string; questions: Record<string, unknown> }) => {
+      const choice = answer(input.state);
+      if (choice === null) return Promise.reject(new Error("down"));
+      return Promise.resolve({
+        answers: Object.fromEntries(Object.keys(input.questions).map((key) => [key, { choice }])),
+      });
+    },
+  } as unknown as Ai;
+}
+
+Deno.test("runFaithfulnessCheck: a claim from the end of a long source is supported", async () => {
+  const ai = clefAi((state) => state.includes("THE END") ? "supported" : "unsupported");
+  const result = await runFaithfulnessCheck(ai, CLEF_FLASH_JUDGE_MODEL, LONG_SOURCE, LONG_SUMMARY);
+  assertEquals(result.verdict, "pass");
+  assertEquals(result.counts.unsupported, 0);
+});
+
+Deno.test("runFaithfulnessCheck: no verdict when one part of a long source fails", async () => {
+  const ai = clefAi((state) => state.includes("THE END") ? null : "unsupported");
+  const result = await runFaithfulnessCheck(ai, CLEF_FLASH_JUDGE_MODEL, LONG_SOURCE, LONG_SUMMARY);
+  assertEquals(result.verdict, null);
+});
+
+Deno.test("runFaithfulnessCheck: an uncertain answer counts only for a whole source", async () => {
+  const judge = async (source: string, choice: string, confidence: number) => {
+    const ai = {
+      run: (_model: string, input: { questions: Record<string, unknown> }) =>
+        Promise.resolve({
+          answers: Object.fromEntries(
+            Object.keys(input.questions).map((key) => [key, { choice, confidence }]),
+          ),
+        }),
+    } as unknown as Ai;
+    const result = await runFaithfulnessCheck(ai, CLEF_FLASH_JUDGE_MODEL, source, LONG_SUMMARY);
+    return "claims" in result.json ? result.json.claims[0]?.verdict : null;
+  };
+  for (const choice of ["supported", "contradicted"]) {
+    assertEquals(await judge(LONG_SOURCE, choice, 0.4), "unsupported");
+    assertEquals(await judge(LONG_SOURCE, choice, 0.9), choice);
+    assertEquals(await judge("short source", choice, 0.4), choice);
+  }
 });
