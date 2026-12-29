@@ -831,12 +831,6 @@ Deno.test("runArticlePipeline: Gateway retains the extract.ts 30k input cap", as
 
 // --- Faithfulness check (Task 23) ---
 
-function judgeResponse(verdict: "supported" | "unsupported" | "contradicted"): unknown {
-  return {
-    response: JSON.stringify({ claims: [{ i: 1, verdict, evidence: "x" }], notes: "" }),
-  };
-}
-
 Deno.test("runArticlePipeline: FAITHFULNESS_CHECK=false -> no judge call, no faithfulness columns written, pipeline unchanged", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (() => Promise.resolve(anthropicSuccessResponse())) as typeof fetch;
@@ -848,7 +842,7 @@ Deno.test("runArticlePipeline: FAITHFULNESS_CHECK=false -> no judge call, no fai
       FAITHFULNESS_CHECK: "false",
       AI: fakeGatewayWithJudge(() => {
         aiCalled = true;
-        return Promise.reject(new Error("should not be called"));
+        throw new Error("should not be called");
       }),
     });
     await runArticlePipeline(env, {
@@ -876,7 +870,7 @@ Deno.test("runArticlePipeline: FAITHFULNESS_CHECK enabled (default), judge says 
     const db = new ControllableD1();
     const env = makePipelineEnv({
       DB: db as unknown as D1Database,
-      AI: fakeGatewayWithJudge(() => Promise.resolve(judgeResponse("supported"))),
+      AI: fakeGatewayWithJudge(() => "supported"),
     });
     await runArticlePipeline(env, {
       id: "p-faith-pass",
@@ -904,7 +898,7 @@ Deno.test("runArticlePipeline: judge says 'fail', FAITHFULNESS_ENFORCE=false (de
     const db = new ControllableD1();
     const env = makePipelineEnv({
       DB: db as unknown as D1Database,
-      AI: fakeGatewayWithJudge(() => Promise.resolve(judgeResponse("contradicted"))),
+      AI: fakeGatewayWithJudge(() => "contradicted"),
     });
     await runArticlePipeline(env, {
       id: "p-faith-fail-soft",
@@ -937,7 +931,6 @@ Deno.test("runArticlePipeline: a Clef contradiction triggers regeneration and a 
     const env = makePipelineEnv({
       DB: db as unknown as D1Database,
       FAITHFULNESS_ENFORCE: "true",
-      FAITHFULNESS_JUDGE_MODEL: CLEF_FLASH_JUDGE_MODEL,
       AI: {
         run(model, input, options) {
           if (model !== CLEF_FLASH_JUDGE_MODEL) return fakeGatewayAi.run(model, input, options);
@@ -981,7 +974,7 @@ Deno.test("runArticlePipeline: FAITHFULNESS_ENFORCE=true, retry still fails, own
     const env = makePipelineEnv({
       DB: db as unknown as D1Database,
       FAITHFULNESS_ENFORCE: "true",
-      AI: fakeGatewayWithJudge(() => Promise.resolve(judgeResponse("contradicted"))),
+      AI: fakeGatewayWithJudge(() => "contradicted"),
     });
     await runArticlePipeline(env, {
       id: "p-faith-enforce-owner-visible",
@@ -1008,14 +1001,14 @@ Deno.test("runArticlePipeline: Haiku fallback and Luna regeneration both fail th
   try {
     const db = new ControllableD1();
     const summaryCalls: unknown[] = [];
-    const gateway = fakeGatewayWithJudge(() => Promise.resolve(judgeResponse("contradicted")));
+    const gateway = fakeGatewayWithJudge(() => "contradicted");
     const env = makePipelineEnv({
       DB: db as unknown as D1Database,
       FAITHFULNESS_ENFORCE: "true",
       AI: {
         run(model, input, options) {
           const route = options?.gateway.metadata?.route;
-          if (route !== "faithfulness") summaryCalls.push([model, route]);
+          if (model !== CLEF_FLASH_JUDGE_MODEL) summaryCalls.push([model, route]);
           if (model === "anthropic/claude-haiku-5.5") {
             return Promise.resolve({
               stop_reason: "end_turn",
@@ -1063,9 +1056,7 @@ for (
     try {
       const db = new ControllableD1();
       let judged = 0;
-      const gateway = fakeGatewayWithJudge(() =>
-        Promise.resolve(judgeResponse(judged++ === 0 ? "contradicted" : "supported"))
-      );
+      const gateway = fakeGatewayWithJudge(() => judged++ === 0 ? "contradicted" : "supported");
       const env = makePipelineEnv({
         DB: db as unknown as D1Database,
         FAITHFULNESS_ENFORCE: "true",
@@ -1118,7 +1109,7 @@ Deno.test("runArticlePipeline: alreadyEnforced=true -> a fresh 'fail' verdict is
       FAITHFULNESS_ENFORCE: "true",
       AI: fakeGatewayWithJudge(() => {
         aiCalls += 1;
-        return Promise.resolve(judgeResponse("contradicted"));
+        return "contradicted";
       }),
     });
     await runArticlePipeline(env, {
@@ -1156,7 +1147,7 @@ Deno.test("runArticlePipeline: FAITHFULNESS_ENFORCE=false (explicit) -> old sign
     const env = makePipelineEnv({
       DB: db as unknown as D1Database,
       FAITHFULNESS_ENFORCE: "false",
-      AI: fakeGatewayWithJudge(() => Promise.resolve(judgeResponse("contradicted"))),
+      AI: fakeGatewayWithJudge(() => "contradicted"),
     });
     await runArticlePipeline(env, {
       id: "p-faith-enforce-off",
@@ -1185,7 +1176,7 @@ Deno.test("runArticlePipeline: the judge call does NOT increment the summary cos
     const db = new ControllableD1();
     const env = makePipelineEnv({
       DB: db as unknown as D1Database,
-      AI: fakeGatewayWithJudge(() => Promise.resolve(judgeResponse("supported"))),
+      AI: fakeGatewayWithJudge(() => "supported"),
     });
     await runArticlePipeline(env, {
       id: "p-faith-counters",

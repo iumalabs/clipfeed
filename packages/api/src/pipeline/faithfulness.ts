@@ -18,7 +18,7 @@ export type { FaithfulnessClaimInput };
 // An independent verification pass after summary validation and before the article is marked ready.
 
 export const CLEF_FLASH_JUDGE_MODEL = "@cf/cloudflare/clef-flash";
-export const DEFAULT_FAITHFULNESS_JUDGE_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const DEFAULT_FAITHFULNESS_JUDGE_MODEL = CLEF_FLASH_JUDGE_MODEL;
 
 // FAITHFULNESS_CHECK default "true" — anything except the literal string
 // "false" (case-insensitive, trimmed) keeps the check enabled, including an
