@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.11.0](https://github.com/iumalabs/clipfeed/compare/v1.10.0...v1.11.0) (2026-12-29)
+
+
+### Features
+
+* **pipeline:** read articles up to 100,000 characters ([#259](https://github.com/iumalabs/clipfeed/issues/259)) ([e904154](https://github.com/iumalabs/clipfeed/commit/e9041548bb2f84a6f052356d29a08d8f727a0981))
+
+
+### Bug Fixes
+
+* **faithfulness:** use Clef Flash as the default judge ([#263](https://github.com/iumalabs/clipfeed/issues/263)) ([0e41c77](https://github.com/iumalabs/clipfeed/commit/0e41c7744f0aecc26e058398ce91c8e090e2007a))
+
 ## [1.10.0](https://github.com/iumalabs/clipfeed/compare/v1.9.0...v1.10.0) (2026-12-29)
 
 
