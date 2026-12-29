@@ -255,7 +255,8 @@ publication. ClipFeed uses **Clef Flash** through the Workers AI binding with St
 
 **Long articles:** the pipeline keeps up to 100,000 characters of an article. The judge's context is
 smaller, so it reads a source above 30,000 characters in overlapping parts of that size, up to four
-calls. A claim is supported if any part supports it. If a part gets no usable answer, no verdict is
+calls. A claim is supported if any part supports it. An answer about one part counts as unsupported
+if Clef Flash is less than 60% confident in it. If a part gets no usable answer, no verdict is
 recorded.
 
 **How it works:** the judge is given the numbered claims (the tldr + each bullet + each body

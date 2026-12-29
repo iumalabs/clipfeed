@@ -682,3 +682,23 @@ Deno.test("runFaithfulnessCheck: no verdict when one part of a long source fails
   const result = await runFaithfulnessCheck(ai, CLEF_FLASH_JUDGE_MODEL, LONG_SOURCE, LONG_SUMMARY);
   assertEquals(result.verdict, null);
 });
+
+Deno.test("runFaithfulnessCheck: an uncertain answer counts only for a whole source", async () => {
+  const judge = async (source: string, choice: string, confidence: number) => {
+    const ai = {
+      run: (_model: string, input: { questions: Record<string, unknown> }) =>
+        Promise.resolve({
+          answers: Object.fromEntries(
+            Object.keys(input.questions).map((key) => [key, { choice, confidence }]),
+          ),
+        }),
+    } as unknown as Ai;
+    const result = await runFaithfulnessCheck(ai, CLEF_FLASH_JUDGE_MODEL, source, LONG_SUMMARY);
+    return "claims" in result.json ? result.json.claims[0]?.verdict : null;
+  };
+  for (const choice of ["supported", "contradicted"]) {
+    assertEquals(await judge(LONG_SOURCE, choice, 0.4), "unsupported");
+    assertEquals(await judge(LONG_SOURCE, choice, 0.9), choice);
+    assertEquals(await judge("short source", choice, 0.4), choice);
+  }
+});

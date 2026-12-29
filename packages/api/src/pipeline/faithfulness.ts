@@ -117,18 +117,31 @@ interface JudgeResponse {
   notes: string;
 }
 
+// Clef Flash often gives a near-random answer about a claim that the part of a
+// long source does not cover. On labelled claims nearly every correct
+// "supported" had a confidence of 0.7 or more, and every real contradiction
+// 0.85 or more. In long articles, wrong answers were mostly below 0.45.
+const MIN_PART_CONFIDENCE = 0.6;
+
 function parseClefJudgeResponse(
   raw: unknown,
   expectedClaims: readonly FaithfulnessClaimInput[],
+  isPart: boolean,
 ): JudgeResponse | null {
-  const response = raw as { answers?: Record<string, { choice?: unknown }> } | null;
+  const response = raw as {
+    answers?: Record<string, { choice?: unknown; confidence?: unknown }>;
+  } | null;
   const answers = response?.answers;
   if (!answers || Object.keys(answers).length !== expectedClaims.length) return null;
 
   const claims: FaithfulnessClaimResult[] = [];
   for (const { i } of expectedClaims) {
-    const verdict = answers[`c${i}`]?.choice;
-    if (!isClaimVerdict(verdict)) return null;
+    const answer = answers[`c${i}`];
+    const choice = answer?.choice;
+    if (!isClaimVerdict(choice)) return null;
+    const uncertain = isPart && typeof answer.confidence === "number" &&
+      answer.confidence < MIN_PART_CONFIDENCE;
+    const verdict = uncertain ? "unsupported" : choice;
     // Clef returns decisions without source quotations.
     claims.push({ i, verdict, evidence: "" });
   }
@@ -291,6 +304,7 @@ async function runClefJudge(
   ai: Ai,
   source: string,
   claims: readonly FaithfulnessClaimInput[],
+  isPart: boolean,
 ): Promise<JudgeResponse | null> {
   const input = {
     model: "clef-flash",
@@ -302,6 +316,7 @@ async function runClefJudge(
     parseClefJudgeResponse(
       await callJudgeOnce(() => ai.run(CLEF_FLASH_JUDGE_MODEL, input)),
       claims,
+      isPart,
     );
   return await attempt() ?? await attempt();
 }
@@ -394,10 +409,11 @@ export async function runFaithfulnessCheck(
 ): Promise<FaithfulnessCheckResult> {
   const claimsInput = buildFaithfulnessClaims(summary);
   const checkedAt = now.toISOString();
+  const parts = splitJudgeSource(source);
   const responses = await Promise.all(
-    splitJudgeSource(source).map((part) =>
+    parts.map((part) =>
       model === CLEF_FLASH_JUDGE_MODEL
-        ? runClefJudge(ai, part, claimsInput)
+        ? runClefJudge(ai, part, claimsInput, parts.length > 1)
         : runChatJudge(ai, model, part, claimsInput, gatewayId)
     ),
   );
