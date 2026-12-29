@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.10.0](https://github.com/iumalabs/clipfeed/compare/v1.9.0...v1.10.0) (2026-12-29)
+
+
+### Features
+
+* **summary:** cover the message and every main point ([#258](https://github.com/iumalabs/clipfeed/issues/258)) ([d443c4a](https://github.com/iumalabs/clipfeed/commit/d443c4a36c453f40e773fe4ecd793532a8ba2c48))
+* **summary:** write longer summaries for long articles ([#252](https://github.com/iumalabs/clipfeed/issues/252)) ([09c0305](https://github.com/iumalabs/clipfeed/commit/09c030575e8d83b4d573cc9998c196384a873045))
+
+
+### Bug Fixes
+
+* **extract:** read all pages of Phoronix reviews ([#242](https://github.com/iumalabs/clipfeed/issues/242)) ([ce76321](https://github.com/iumalabs/clipfeed/commit/ce76321bb6aab20bbd94350e09949ab00168d34f))
+* **telegram:** post articles from the last 24 hours ([#244](https://github.com/iumalabs/clipfeed/issues/244)) ([5ee0548](https://github.com/iumalabs/clipfeed/commit/5ee054819fb55530e83133fb2b9fe86b96c373e7))
+* **web:** credit the model that wrote the summary ([#249](https://github.com/iumalabs/clipfeed/issues/249)) ([4da38a4](https://github.com/iumalabs/clipfeed/commit/4da38a406fed49f82bd95c742c5147d3569867db))
+* **web:** show the summary model to visitors ([#254](https://github.com/iumalabs/clipfeed/issues/254)) ([b2c48d0](https://github.com/iumalabs/clipfeed/commit/b2c48d0531004adba31ef25e2efb8a630813b2e0))
+* **web:** show thehackernews.com under the Hacker News button ([#248](https://github.com/iumalabs/clipfeed/issues/248)) ([03952b5](https://github.com/iumalabs/clipfeed/commit/03952b5b96bdaa2519425312170f3b663e29996e))
+
 ## [1.9.0](https://github.com/iumalabs/clipfeed/compare/v1.8.2...v1.9.0) (2026-12-26)
 
 
