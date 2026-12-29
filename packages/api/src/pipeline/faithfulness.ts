@@ -328,6 +328,45 @@ async function runChatJudge(
   );
 }
 
+// Clef Flash and the default chat judge have a 24,000-token context, and Clef
+// Flash drops the rest of a longer text without an error. A long source is
+// therefore judged in parts, which overlap so that a sentence on a boundary is
+// complete in one of them.
+export const JUDGE_PART_CHARS = 30_000;
+const JUDGE_PART_OVERLAP_CHARS = 1_000;
+
+export function splitJudgeSource(source: string): string[] {
+  const parts: string[] = [];
+  const step = JUDGE_PART_CHARS - JUDGE_PART_OVERLAP_CHARS;
+  let start = 0;
+  while (start + JUDGE_PART_CHARS < source.length) {
+    parts.push(source.slice(start, start + JUDGE_PART_CHARS));
+    start += step;
+  }
+  // The last part is always full-sized, so the judge never sees a short tail
+  // without its context.
+  parts.push(source.slice(Math.max(0, Math.min(start, source.length - JUDGE_PART_CHARS))));
+  return parts;
+}
+
+const VERDICT_PRIORITY = { supported: 2, contradicted: 1, unsupported: 0 } as const;
+
+// A part cannot support a claim about another part, so one part's support is
+// enough. Without any support, a contradiction outweighs a missing statement.
+export function mergeJudgeResponses(responses: readonly JudgeResponse[]): JudgeResponse {
+  const merged = new Map<number, FaithfulnessClaimResult>();
+  for (const claim of responses.flatMap((response) => response.claims)) {
+    const current = merged.get(claim.i);
+    if (!current || VERDICT_PRIORITY[claim.verdict] > VERDICT_PRIORITY[current.verdict]) {
+      merged.set(claim.i, claim);
+    }
+  }
+  return {
+    claims: [...merged.values()].sort((a, b) => a.i - b.i),
+    notes: responses.map((response) => response.notes).filter(Boolean).join(" "),
+  };
+}
+
 export interface FaithfulnessCheckResult {
   // null means the judge call/parse never produced a usable result (see
   // above) — the article proceeds regardless (soft by nature); it is
@@ -355,11 +394,18 @@ export async function runFaithfulnessCheck(
 ): Promise<FaithfulnessCheckResult> {
   const claimsInput = buildFaithfulnessClaims(summary);
   const checkedAt = now.toISOString();
-  const parsed = model === CLEF_FLASH_JUDGE_MODEL
-    ? await runClefJudge(ai, source, claimsInput)
-    : await runChatJudge(ai, model, source, claimsInput, gatewayId);
+  const responses = await Promise.all(
+    splitJudgeSource(source).map((part) =>
+      model === CLEF_FLASH_JUDGE_MODEL
+        ? runClefJudge(ai, part, claimsInput)
+        : runChatJudge(ai, model, part, claimsInput, gatewayId)
+    ),
+  );
+  const complete = responses.filter((response) => response !== null);
 
-  if (!parsed) {
+  // An unread part may hold the support for a claim, so a partial answer gives
+  // no verdict.
+  if (complete.length < responses.length) {
     return {
       verdict: null,
       json: { error: "judge unparseable" },
@@ -368,6 +414,7 @@ export async function runFaithfulnessCheck(
     };
   }
 
+  const parsed = mergeJudgeResponses(complete);
   const verdict = aggregateFaithfulnessVerdict(parsed.claims);
   const counts = {
     supported: parsed.claims.filter((c) => c.verdict === "supported").length,

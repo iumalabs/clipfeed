@@ -12,7 +12,9 @@ export interface ExtractedArticle {
   nextPageHref: string | null;
 }
 
-export const MAX_TEXT_CHARS = 30_000;
+// Long enough for nearly every article. The faithfulness judge reads a longer
+// text in parts (see faithfulness.ts), because its context is much smaller.
+export const MAX_TEXT_CHARS = 100_000;
 
 // linkedom/Readability cost scales with total DOM node count, not just byte
 // size — pages heavy in <script>/<svg>/<template> noise (seen in practice on
