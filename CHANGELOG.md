@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.1](https://github.com/iumalabs/clipfeed/compare/v1.11.0...v1.11.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **scripts:** repair articles with very long texts ([#266](https://github.com/iumalabs/clipfeed/issues/266)) ([1622edb](https://github.com/iumalabs/clipfeed/commit/1622edbb5ad628a965456414ee09251923abecb5))
+
 ## [1.11.0](https://github.com/iumalabs/clipfeed/compare/v1.10.0...v1.11.0) (2026-12-29)
 
 
