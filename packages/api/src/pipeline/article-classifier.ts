@@ -141,10 +141,15 @@ const ADVERTISEMENT_FILTER: ContentFilter = {
 // other file needs to change (see the module doc comment above for why).
 const CONTENT_FILTERS: ContentFilter[] = [BOILERPLATE_FILTER, ADVERTISEMENT_FILTER];
 
+// The marker thresholds were tuned on texts of at most this length. A longer
+// text collects unrelated markers by chance, so only its start is checked.
+const CLASSIFIER_TEXT_CHARS = 30_000;
+
 export function classifyArticleContent(
   extracted: { title: string | null; textContent: string },
 ): ArticleClassification {
   const title = (extracted.title ?? "").trim();
+  const text = extracted.textContent.slice(0, CLASSIFIER_TEXT_CHARS);
   // Diagnostic-only: the first filter's own below-threshold marker hits,
   // surfaced even when nothing actually flags the page — lets a caller (or
   // a test) see how close a real article came to a false positive, same as
@@ -166,7 +171,7 @@ export function classifyArticleContent(
 
     if (filter.bodyMarkers) {
       const matchedMarkers = filter.bodyMarkers
-        .filter((marker) => marker.pattern.test(extracted.textContent))
+        .filter((marker) => marker.pattern.test(text))
         .map((marker) => marker.key);
 
       if (matchedMarkers.length >= (filter.minDistinctMarkers ?? Infinity)) {
@@ -187,7 +192,7 @@ export function classifyArticleContent(
   // why this isn't just another CONTENT_FILTERS entry) — same
   // "not a news article" wrapping and filterKey convention as the loop
   // above, so classify-failure.ts/pipeline.ts need no changes to handle it.
-  const buyingGuide = detectBuyingGuideSignals(title, extracted.textContent);
+  const buyingGuide = detectBuyingGuideSignals(title, text);
   if (buyingGuide.isBuyingGuide) {
     return {
       isNonArticle: true,

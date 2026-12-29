@@ -117,18 +117,31 @@ interface JudgeResponse {
   notes: string;
 }
 
+// Clef Flash often gives a near-random answer about a claim that the part of a
+// long source does not cover. On labelled claims nearly every correct
+// "supported" had a confidence of 0.7 or more, and every real contradiction
+// 0.85 or more. In long articles, wrong answers were mostly below 0.45.
+const MIN_PART_CONFIDENCE = 0.6;
+
 function parseClefJudgeResponse(
   raw: unknown,
   expectedClaims: readonly FaithfulnessClaimInput[],
+  isPart: boolean,
 ): JudgeResponse | null {
-  const response = raw as { answers?: Record<string, { choice?: unknown }> } | null;
+  const response = raw as {
+    answers?: Record<string, { choice?: unknown; confidence?: unknown }>;
+  } | null;
   const answers = response?.answers;
   if (!answers || Object.keys(answers).length !== expectedClaims.length) return null;
 
   const claims: FaithfulnessClaimResult[] = [];
   for (const { i } of expectedClaims) {
-    const verdict = answers[`c${i}`]?.choice;
-    if (!isClaimVerdict(verdict)) return null;
+    const answer = answers[`c${i}`];
+    const choice = answer?.choice;
+    if (!isClaimVerdict(choice)) return null;
+    const uncertain = isPart && typeof answer.confidence === "number" &&
+      answer.confidence < MIN_PART_CONFIDENCE;
+    const verdict = uncertain ? "unsupported" : choice;
     // Clef returns decisions without source quotations.
     claims.push({ i, verdict, evidence: "" });
   }
@@ -291,6 +304,7 @@ async function runClefJudge(
   ai: Ai,
   source: string,
   claims: readonly FaithfulnessClaimInput[],
+  isPart: boolean,
 ): Promise<JudgeResponse | null> {
   const input = {
     model: "clef-flash",
@@ -302,6 +316,7 @@ async function runClefJudge(
     parseClefJudgeResponse(
       await callJudgeOnce(() => ai.run(CLEF_FLASH_JUDGE_MODEL, input)),
       claims,
+      isPart,
     );
   return await attempt() ?? await attempt();
 }
@@ -326,6 +341,45 @@ async function runChatJudge(
   return await attempt(prompt) ?? await attempt(
     `${prompt}\n\nYour previous response was not valid JSON matching the required schema. Respond again with ONLY the corrected JSON object and nothing else.`,
   );
+}
+
+// Clef Flash and the default chat judge have a 24,000-token context, and Clef
+// Flash drops the rest of a longer text without an error. A long source is
+// therefore judged in parts, which overlap so that a sentence on a boundary is
+// complete in one of them.
+export const JUDGE_PART_CHARS = 30_000;
+const JUDGE_PART_OVERLAP_CHARS = 1_000;
+
+export function splitJudgeSource(source: string): string[] {
+  const parts: string[] = [];
+  const step = JUDGE_PART_CHARS - JUDGE_PART_OVERLAP_CHARS;
+  let start = 0;
+  while (start + JUDGE_PART_CHARS < source.length) {
+    parts.push(source.slice(start, start + JUDGE_PART_CHARS));
+    start += step;
+  }
+  // The last part is always full-sized, so the judge never sees a short tail
+  // without its context.
+  parts.push(source.slice(Math.max(0, Math.min(start, source.length - JUDGE_PART_CHARS))));
+  return parts;
+}
+
+const VERDICT_PRIORITY = { supported: 2, contradicted: 1, unsupported: 0 } as const;
+
+// A part cannot support a claim about another part, so one part's support is
+// enough. Without any support, a contradiction outweighs a missing statement.
+export function mergeJudgeResponses(responses: readonly JudgeResponse[]): JudgeResponse {
+  const merged = new Map<number, FaithfulnessClaimResult>();
+  for (const claim of responses.flatMap((response) => response.claims)) {
+    const current = merged.get(claim.i);
+    if (!current || VERDICT_PRIORITY[claim.verdict] > VERDICT_PRIORITY[current.verdict]) {
+      merged.set(claim.i, claim);
+    }
+  }
+  return {
+    claims: [...merged.values()].sort((a, b) => a.i - b.i),
+    notes: responses.map((response) => response.notes).filter(Boolean).join(" "),
+  };
 }
 
 export interface FaithfulnessCheckResult {
@@ -355,11 +409,19 @@ export async function runFaithfulnessCheck(
 ): Promise<FaithfulnessCheckResult> {
   const claimsInput = buildFaithfulnessClaims(summary);
   const checkedAt = now.toISOString();
-  const parsed = model === CLEF_FLASH_JUDGE_MODEL
-    ? await runClefJudge(ai, source, claimsInput)
-    : await runChatJudge(ai, model, source, claimsInput, gatewayId);
+  const parts = splitJudgeSource(source);
+  const responses = await Promise.all(
+    parts.map((part) =>
+      model === CLEF_FLASH_JUDGE_MODEL
+        ? runClefJudge(ai, part, claimsInput, parts.length > 1)
+        : runChatJudge(ai, model, part, claimsInput, gatewayId)
+    ),
+  );
+  const complete = responses.filter((response) => response !== null);
 
-  if (!parsed) {
+  // An unread part may hold the support for a claim, so a partial answer gives
+  // no verdict.
+  if (complete.length < responses.length) {
     return {
       verdict: null,
       json: { error: "judge unparseable" },
@@ -368,6 +430,7 @@ export async function runFaithfulnessCheck(
     };
   }
 
+  const parsed = mergeJudgeResponses(complete);
   const verdict = aggregateFaithfulnessVerdict(parsed.claims);
   const counts = {
     supported: parsed.claims.filter((c) => c.verdict === "supported").length,

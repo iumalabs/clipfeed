@@ -88,7 +88,7 @@ anymore.
 **Multi-page articles.** Some sites split a review into numbered pages (servethehome.com,
 phoronix.com). When a page has a `<link rel="next">` or a link titled "Next page" that points to the
 same article path plus the next page number, `multi-page.ts` fetches that page through the same SSRF
-guard and appends its text, up to 15 pages and the usual 30,000-character limit. Any other target,
+guard and appends its text, up to 15 pages and the usual 100,000-character limit. Any other target,
 such as the next post, is ignored. If a later page fails to load, the text collected so far is used
 and `article_page_failed` is logged.
 
