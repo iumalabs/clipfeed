@@ -5,7 +5,7 @@ import { CLEF_FLASH_JUDGE_MODEL } from "../pipeline/faithfulness.ts";
 // Bridges existing HTTP-shaped inference fixtures to the Worker binding.
 // The reserved test origin is intercepted by the test's fetch stub.
 export const fakeGatewayAi: Ai = {
-  async run(model, input, options) {
+  async run(model, input) {
     if (model === CLEF_FLASH_JUDGE_MODEL) {
       throw new Error("No judge fixture configured for this test");
     }
