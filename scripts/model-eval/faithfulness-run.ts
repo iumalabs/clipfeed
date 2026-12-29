@@ -2,7 +2,6 @@ import {
   buildClefFaithfulnessQuestions,
   buildFaithfulnessJudgePrompt,
   CLEF_FLASH_JUDGE_MODEL,
-  DEFAULT_FAITHFULNESS_JUDGE_MODEL,
   parseJudgeResponse,
 } from "../../packages/api/src/pipeline/faithfulness.ts";
 import type { EvalDataset } from "./dataset.ts";
@@ -22,7 +21,7 @@ export interface FaithfulnessModel {
 }
 
 export const faithfulnessModels: FaithfulnessModel[] = [
-  { id: DEFAULT_FAITHFULNESS_JUDGE_MODEL, name: "Llama 3.3 70B", kind: "judge" },
+  { id: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", name: "Llama 3.3 70B", kind: "judge" },
   { id: CLEF_FLASH_JUDGE_MODEL, name: "Clef Flash", kind: "decision" },
   { id: "@cf/cloudflare/clef", name: "Clef", kind: "decision" },
 ];

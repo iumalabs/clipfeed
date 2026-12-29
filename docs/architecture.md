@@ -249,9 +249,8 @@ publication. ClipFeed uses **Clef Flash** through the Workers AI binding with St
   recorded as a signal only, same as the fully-off behavior below. Only the literal `"false"`
   reverts to the original signal-only behavior: verdict stored, article proceeds to `'ready'`
   regardless, no remediation ever attempted.
-- `FAITHFULNESS_JUDGE_MODEL` selects the judge. This repository configures
-  `@cf/cloudflare/clef-flash`. Deployments that omit the setting use
-  `@cf/meta/llama-3.3-70b-instruct-fp8-fast` through AI Gateway.
+- `FAITHFULNESS_JUDGE_MODEL` (default `@cf/cloudflare/clef-flash`) selects the judge. A chat model,
+  such as `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, runs through AI Gateway.
 
 **How it works:** the judge is given the numbered claims (the tldr + each bullet + each body
 paragraph — RU fields, since Task 35 made summarization Russian-only by default; see

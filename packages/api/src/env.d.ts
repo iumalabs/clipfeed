@@ -362,8 +362,8 @@ declare global {
     //     articles.faithfulness_enforced_at). "false" reverts to the
     //     original signal-only behavior: verdict stored, article proceeds
     //     to 'ready' regardless, no remediation ever attempted.
-    //   FAITHFULNESS_JUDGE_MODEL: the Workers AI judge. Clef Flash uses
-    //     Standard billing. Configured chat judges use AI Gateway.
+    //   FAITHFULNESS_JUDGE_MODEL: the Workers AI judge, Clef Flash by
+    //     default, with Standard billing. Configured chat judges use AI Gateway.
     FAITHFULNESS_CHECK?: string;
     FAITHFULNESS_ENFORCE?: string;
     FAITHFULNESS_JUDGE_MODEL?: string;

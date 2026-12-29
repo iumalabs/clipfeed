@@ -1,10 +1,12 @@
 import "../env.d.ts";
+import type { FaithfulnessClaimResult } from "@clipfeed/shared/types";
+import { CLEF_FLASH_JUDGE_MODEL } from "../pipeline/faithfulness.ts";
 
 // Bridges existing HTTP-shaped inference fixtures to the Worker binding.
 // The reserved test origin is intercepted by the test's fetch stub.
 export const fakeGatewayAi: Ai = {
   async run(model, input, options) {
-    if (options?.gateway.metadata?.route === "faithfulness") {
+    if (model === CLEF_FLASH_JUDGE_MODEL) {
       throw new Error("No judge fixture configured for this test");
     }
     const data = input as Record<string, unknown>;
@@ -38,12 +40,18 @@ export function fakeSummaryReply(model: string, text: string): unknown {
     : { content: [{ type: "text", text }] };
 }
 
-export function fakeGatewayWithJudge(judge: () => Promise<unknown>): Ai {
+// `judge` decides the first claim; the judge supports all the others.
+export function fakeGatewayWithJudge(judge: () => FaithfulnessClaimResult["verdict"]): Ai {
   return {
-    run(model, input, options) {
-      return options?.gateway.metadata?.route === "faithfulness"
-        ? judge()
-        : fakeGatewayAi.run(model, input, options);
+    async run(model, input, options) {
+      if (model !== CLEF_FLASH_JUDGE_MODEL) return await fakeGatewayAi.run(model, input, options);
+      const verdict = judge();
+      const keys = Object.keys((input as { questions: Record<string, unknown> }).questions);
+      return {
+        answers: Object.fromEntries(
+          keys.map((key) => [key, { choice: key === "c1" ? verdict : "supported" }]),
+        ),
+      };
     },
   };
 }

@@ -7,7 +7,6 @@ import {
   buildFaithfulnessJudgePrompt,
   buildFaithfulnessRetryViolations,
   CLEF_FLASH_JUDGE_MODEL,
-  DEFAULT_FAITHFULNESS_JUDGE_MODEL,
   incrementFaithfulnessCallCounter,
   parseFaithfulnessCheckEnabled,
   parseFaithfulnessEnforceEnabled,
@@ -57,8 +56,8 @@ Deno.test("parseFaithfulnessEnforceEnabled: the literal 'true' still enables (ex
 });
 
 Deno.test("resolveFaithfulnessJudgeModel: default when unset/empty, passthrough when set", () => {
-  assertEquals(resolveFaithfulnessJudgeModel(undefined), DEFAULT_FAITHFULNESS_JUDGE_MODEL);
-  assertEquals(resolveFaithfulnessJudgeModel(""), DEFAULT_FAITHFULNESS_JUDGE_MODEL);
+  assertEquals(resolveFaithfulnessJudgeModel(undefined), CLEF_FLASH_JUDGE_MODEL);
+  assertEquals(resolveFaithfulnessJudgeModel(""), CLEF_FLASH_JUDGE_MODEL);
   assertEquals(resolveFaithfulnessJudgeModel("@cf/custom/model"), "@cf/custom/model");
 });
 
