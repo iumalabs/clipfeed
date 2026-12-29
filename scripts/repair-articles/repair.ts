@@ -35,6 +35,31 @@ export interface Statement {
   params: string[];
 }
 
+// Linux limits one command-line argument to 128 KiB, and a UTF-16 unit takes up to 3 bytes in UTF-8.
+export const MAX_PARAM_CHARS = 40_000;
+
+// Each parameter is passed to the cf CLI as its own argument. A value too long for one argument is
+// split and joined again in the SQL. Every "?" in the SQL must be a placeholder.
+export function splitLongParams({ sql, params }: Statement): Statement {
+  const split: string[] = [];
+  let index = 0;
+  const joined = sql.replaceAll("?", () => {
+    const value = params[index++];
+    const parts: string[] = [];
+    let start = 0;
+    do {
+      let end = start + MAX_PARAM_CHARS;
+      // Half of a surrogate pair cannot be encoded, so a pair stays in one part.
+      if (/[\uD800-\uDBFF]/.test(value.charAt(end - 1))) end--;
+      parts.push(value.slice(start, end));
+      start = end;
+    } while (start < value.length);
+    split.push(...parts);
+    return parts.length === 1 ? "?" : `(${parts.map(() => "?").join(" || ")})`;
+  });
+  return { sql: joined, params: split };
+}
+
 export type Damage = "incomplete" | "foreign-text";
 
 export interface Comparison {

@@ -17,6 +17,7 @@ import {
   outcomeOf,
   replaceTextStatement,
   restoreStatement,
+  splitLongParams,
   type Statement,
 } from "./repair-articles/repair.ts";
 
@@ -81,8 +82,9 @@ async function cf(args: string[]): Promise<unknown> {
 async function query<T>(statement: Statement): Promise<T[]> {
   const databaseId = Deno.env.get("CLIPFEED_D1_ID");
   if (!databaseId) throw new Error("Set CLIPFEED_D1_ID to the D1 database id.");
-  const batch = JSON.stringify([statement]);
-  const [result] = await cf(["d1", "query", databaseId, "--batch", batch]) as {
+  const { sql, params } = splitLongParams(statement);
+  const values = params.map((value) => `--params=${value}`);
+  const [result] = await cf(["d1", "query", databaseId, "--sql", sql, ...values]) as {
     success: boolean;
     results: T[];
   }[];

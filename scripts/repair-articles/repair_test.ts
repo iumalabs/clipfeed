@@ -4,9 +4,11 @@ import {
   type BackupRow,
   batchSize,
   compareTexts,
+  MAX_PARAM_CHARS,
   outcomeOf,
   replaceTextStatement,
   restoreStatement,
+  splitLongParams,
   type Statement,
   tagsWithoutOldModelTags,
 } from "./repair.ts";
@@ -79,6 +81,24 @@ Deno.test("replaceTextStatement: leaves unpublished, archived and unfinished art
     db.exec(`UPDATE articles SET ${change}`);
     assertEquals(run(db, statement).length, 0, change);
   }
+});
+
+Deno.test("splitLongParams: long texts fit into arguments and are stored unchanged", () => {
+  const db = openDatabase();
+  const stored = `${"я".repeat(MAX_PARAM_CHARS - 1)}😀${"語".repeat(MAX_PARAM_CHARS)}`;
+  db.prepare("UPDATE articles SET full_text = ?").run(stored);
+  const fresh = `${"a".repeat(MAX_PARAM_CHARS * 2 - 1)}😀 the end`;
+  const statement = splitLongParams(replaceTextStatement(readRow(db), fresh));
+  const bytes = statement.params.map((value) => new TextEncoder().encode(value).length);
+  assert(Math.max(...bytes) < 128 * 1024 - "--params=".length - 1);
+  assertEquals(run(db, statement).length, 1);
+  assertEquals(readRow(db).full_text, fresh);
+  assertEquals(run(db, statement).length, 0);
+});
+
+Deno.test("splitLongParams: leaves short values as they are", () => {
+  const statement = { sql: "SELECT ? WHERE ? = ''", params: ["x".repeat(MAX_PARAM_CHARS), ""] };
+  assertEquals(splitLongParams(statement), statement);
 });
 
 Deno.test("restoreStatement: brings back a failed article exactly, and only a failed one", () => {
