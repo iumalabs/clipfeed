@@ -6,7 +6,7 @@
     "jsr:@std/yaml@*": "1.1.2",
     "npm:@mozilla/readability@0.6": "0.6.0",
     "npm:esbuild@~0.28.2": "0.28.2",
-    "npm:hono@^5.0.3": "5.0.5",
+    "npm:hono@^5.0.6": "5.0.8",
     "npm:js-yaml@*": "5.2.1",
     "npm:linkedom@~0.18.15": "0.18.15",
     "npm:preact@^11.3.0": "11.3.0",
@@ -696,8 +696,8 @@
       "os": ["darwin"],
       "scripts": true
     },
-    "hono@5.0.5": {
-      "integrity": "sha512-mvf36xYOsOlniL5LK7y1wyFKoF3YjoMDn82/IXNgTsYy9XXkpgr3/sfasrgo+ezNMwFjdS9uTOIjiHvtSztumw=="
+    "hono@5.0.8": {
+      "integrity": "sha512-aqbUkZnz3AJIBk7bjIOivW3rsoYTgU0lQkP7u9HoPLu3z773Qtiiz93mZ7sd4fhYv/s84uubDV9m29fkLy/LVg=="
     },
     "html-escaper@3.0.3": {
       "integrity": "sha512-RuMffC89BOWQoY0WKGpIhn5gX3iI54O6nRA0yC124NYVtzjmFWBIiFd8M0x+ZdX0P9R4lADg1mgP8C7PxGOWuQ=="
@@ -870,7 +870,7 @@
       "jsr:@std/assert@^1.0.19",
       "npm:@mozilla/readability@0.6",
       "npm:esbuild@~0.28.2",
-      "npm:hono@^5.0.3",
+      "npm:hono@^5.0.6",
       "npm:linkedom@~0.18.15",
       "npm:preact@^11.3.0"
     ]
